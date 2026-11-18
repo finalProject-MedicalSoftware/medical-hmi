@@ -77,17 +77,36 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 .kioskWrap .stage { aspect-ratio: auto; border: 0; border-radius: 0; width: auto; height: auto; }
 .kioskWrap .stage { top: 0; left: 0; width: 100%; height: 100%; }
 
-/* Menu pengaturan layar penuh (klik dua kali) */
-.menu { position: absolute; inset: 0; z-index: 40; display: grid; grid-template-columns: 190px minmax(0, 1fr); background: radial-gradient(1200px 600px at 100% 0%, #0f2a36 0%, #080c11 60%); color: #e8edf3; }
-.menuRail { display: flex; flex-direction: column; gap: 8px; padding: 18px 12px; border-right: 1px solid #1c2a36; background: #0a1118cc; }
-.menuLogo { font-weight: 800; letter-spacing: .3em; color: #7BDDEA; padding: 4px 10px 14px; }
-.menuTab { display: flex; align-items: center; gap: 10px; text-align: left; font-size: 16px; padding: 12px 14px; border-radius: 14px; border: 1px solid transparent; background: transparent; color: #aab8c6; }
-.menuTab span { width: 22px; text-align: center; color: #7BDDEA; }
-.menuTab[aria-current="true"] { background: linear-gradient(135deg, #12414f, #0d2733); border-color: #22d3ee55; color: #fff; }
-.menuClose { margin-top: auto; padding: 12px; border-radius: 14px; background: #1b2733; color: #e8edf3; border: 1px solid #2a3b4a; }
-.menuBody { display: flex; flex-direction: column; min-height: 0; padding: 18px 22px; gap: 12px; }
-.menuHead { display: flex; align-items: center; justify-content: space-between; }
-.menuHead h1 { margin: 0; font-size: 26px; font-weight: 700; }
-.menuBody .panel { flex: 1; min-height: 0; overflow-y: auto; padding-right: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-content: start; gap: 14px; }
+/* Menu pengaturan layar penuh (klik dua kali): header + rel chip horizontal bergrup + kartu (gaya NEVO app, versi sendiri) */
+.menu { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; background: radial-gradient(1100px 520px at 100% 0%, #123341 0%, #080c11 62%); color: #e8edf3; padding: 16px 22px; gap: 12px; }
+.menuTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.menuBrand { display: flex; align-items: center; gap: 14px; }
+.menuLogo { font-weight: 800; letter-spacing: .3em; color: #9BEAF3; font-size: 18px; padding-right: 14px; border-right: 1px solid #25394a; }
+.menuEyebrow { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #7f93a6; line-height: 1.25; }
+.menuEyebrow b { font-size: 20px; letter-spacing: 0; text-transform: none; color: #fff; }
+.menuChips { display: flex; align-items: center; gap: 8px; }
+.chip { font-size: 12px; padding: 6px 12px; border-radius: 999px; background: #121c26; border: 1px solid #25394a; color: #c3d0dc; }
+.chip.teal { background: #0f3b46; border-color: #1f7f90; color: #9BEAF3; }
+.menuClose { padding: 8px 14px; border-radius: 12px; background: #1b2733; color: #e8edf3; border: 1px solid #2a3b4a; }
+.menuRail { display: flex; gap: 18px; overflow-x: auto; padding: 2px 0 8px; flex: none; }
+.menuGroup { display: flex; align-items: center; gap: 6px; flex: none; }
+.menuGroupLabel { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #6f8396; margin-right: 4px; }
+.menuTab { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; padding: 10px 14px; border-radius: 14px; border: 1px solid transparent; background: #ffffff0a; color: #b6c4d1; white-space: nowrap; }
+.menuTab span { color: #7BDDEA; }
+.menuTab[aria-current="true"] { background: linear-gradient(135deg, #12414f, #0d2733); border-color: #22d3ee66; color: #fff; box-shadow: 0 8px 22px #0ea5a622; }
+.menuBody { display: flex; flex-direction: column; min-height: 0; flex: 1; gap: 10px; }
+.menuTitle { margin: 0; font-size: 22px; font-weight: 700; }
+.menuBody .panel { flex: 1; min-height: 0; overflow-y: auto; padding-right: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-content: start; gap: 14px; }
 .menuBody .panel .card[hidden] { display: none; }
-@media (max-width: 640px) { .menu { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .menuRail { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid #1c2a36; } .menuLogo, .menuClose { display: none; } }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.tile { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 16px; background: #0c131a; border: 1px solid #25394a; color: #e8edf3; text-align: left; }
+.tile[aria-pressed="true"] { border-color: #22d3ee; box-shadow: 0 0 0 2px #22d3ee33, 0 10px 24px #0ea5a633; }
+.tileArt { display: block; aspect-ratio: 3 / 2; border-radius: 10px; overflow: hidden; background: #0B0F14; }
+.tileLabel { font-size: 13px; font-weight: 700; }
+.switchRow { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.switchRow small { display: block; color: #8ea1b3; font-size: 12px; font-weight: 400; margin-top: 2px; }
+.switchRow input[type="checkbox"] { appearance: none; width: 52px; height: 30px; border-radius: 999px; background: #243241; position: relative; flex: none; transition: background .2s; }
+.switchRow input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.switchRow input[type="checkbox"]:checked { background: #0ea5a6; }
+.switchRow input[type="checkbox"]:checked::after { transform: translateX(22px); }
+.tile[aria-pressed="true"], .tile[aria-pressed="true"]:hover { background: #0c131a; color: #e8edf3; }

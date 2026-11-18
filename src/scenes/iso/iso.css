@@ -104,3 +104,61 @@
 .iso-swatch-crease{stroke:var(--anatomy-lo)!important}
 @media (max-width:560px){.iso-plate{padding:48px 12px 70px}.iso-plate-corner[data-corner="hint"]{bottom:18px}}
 @media (prefers-reduced-motion:reduce){.iso-line[data-flow],.iso-dots circle[data-pulse]{animation:none}}
+
+/* Material robot NEVO isometrik (putih, abu gelap, merah, cyan LED) */
+.iso .iso-solid.iso-white>.iso-fill{fill:#dfe5e9}
+.iso .iso-solid.iso-white>.iso-shade[data-shade="0"]{fill:#aeb8bf}
+.iso .iso-solid.iso-white>.iso-shade[data-shade="1"]{fill:#c2cbd1}
+.iso .iso-solid.iso-white>.iso-shade[data-shade="2"]{fill:#d3dadf}
+.iso .iso-solid.iso-white>.iso-shade[data-shade="3"]{fill:#e3e8ec}
+.iso .iso-solid.iso-white>.iso-top{fill:#f8fafb}
+.iso .iso-solid.iso-white .iso-edge{stroke:#79858d}
+.iso .iso-solid.iso-white .iso-crease,.iso .iso-solid.iso-white .iso-bevel{stroke:#bcc6cc}
+.iso .iso-solid.iso-dark>.iso-fill{fill:#3b3e43}
+.iso .iso-solid.iso-dark>.iso-shade[data-shade="0"]{fill:#26282c}
+.iso .iso-solid.iso-dark>.iso-shade[data-shade="1"]{fill:#2e3135}
+.iso .iso-solid.iso-dark>.iso-shade[data-shade="2"]{fill:#383b40}
+.iso .iso-solid.iso-dark>.iso-shade[data-shade="3"]{fill:#43464c}
+.iso .iso-solid.iso-dark>.iso-top{fill:#585b62}
+.iso .iso-solid.iso-dark .iso-edge{stroke:#15171a}
+.iso .iso-solid.iso-dark .iso-crease,.iso .iso-solid.iso-dark .iso-bevel{stroke:#2b2e32}
+.iso .iso-solid.iso-red>.iso-fill{fill:#b3202a}
+.iso .iso-solid.iso-red>.iso-shade[data-shade="0"]{fill:#85171f}
+.iso .iso-solid.iso-red>.iso-shade[data-shade="1"]{fill:#9a1c25}
+.iso .iso-solid.iso-red>.iso-shade[data-shade="2"]{fill:#b3202a}
+.iso .iso-solid.iso-red>.iso-shade[data-shade="3"]{fill:#c82a35}
+.iso .iso-solid.iso-red>.iso-top{fill:#e04450}
+.iso .iso-solid.iso-red .iso-edge{stroke:#5e0d13}
+.iso .iso-solid.iso-red .iso-crease,.iso .iso-solid.iso-red .iso-bevel{stroke:#8f1a22}
+.iso .iso-solid.iso-cyan>.iso-fill{fill:#18b4c8}
+.iso .iso-solid.iso-cyan>.iso-shade[data-shade="0"]{fill:#12909f}
+.iso .iso-solid.iso-cyan>.iso-shade[data-shade="1"]{fill:#169fb0}
+.iso .iso-solid.iso-cyan>.iso-shade[data-shade="2"]{fill:#22bdd1}
+.iso .iso-solid.iso-cyan>.iso-shade[data-shade="3"]{fill:#46dcef}
+.iso .iso-solid.iso-cyan>.iso-top{fill:#9bf3ff}
+.iso .iso-solid.iso-cyan .iso-edge{stroke:#0a6674}
+.iso .iso-solid.iso-cyan .iso-crease,.iso .iso-solid.iso-cyan .iso-bevel{stroke:#1aa6b9}
+.iso .iso-solid.iso-orange>.iso-fill{fill:#d9661a}
+.iso .iso-solid.iso-orange>.iso-shade[data-shade="0"]{fill:#a8480e}
+.iso .iso-solid.iso-orange>.iso-shade[data-shade="1"]{fill:#c05713}
+.iso .iso-solid.iso-orange>.iso-shade[data-shade="2"]{fill:#dd6b1b}
+.iso .iso-solid.iso-orange>.iso-shade[data-shade="3"]{fill:#f08630}
+.iso .iso-solid.iso-orange>.iso-top{fill:#ffa955}
+.iso .iso-solid.iso-orange .iso-edge{stroke:#7c3208}
+.iso .iso-solid.iso-orange .iso-crease,.iso .iso-solid.iso-orange .iso-bevel{stroke:#a8480e}
+.iso .iso-solid.iso-skin>.iso-fill{fill:#d9ac8b}
+.iso .iso-solid.iso-skin>.iso-shade[data-shade="0"]{fill:#aa7f60}
+.iso .iso-solid.iso-skin>.iso-shade[data-shade="1"]{fill:#bc9070}
+.iso .iso-solid.iso-skin>.iso-shade[data-shade="2"]{fill:#d0a483}
+.iso .iso-solid.iso-skin>.iso-shade[data-shade="3"]{fill:#e2b999}
+.iso .iso-solid.iso-skin>.iso-top{fill:#f4d2b8}
+.iso .iso-solid.iso-skin .iso-edge{stroke:#78563f}
+.iso .iso-solid.iso-skin .iso-crease,.iso .iso-solid.iso-skin .iso-bevel{stroke:#aa7f60}
+.iso .iso-solid.iso-gold>.iso-fill{fill:#d9a21a}
+.iso .iso-solid.iso-gold>.iso-shade[data-shade="0"]{fill:#a87a0e}
+.iso .iso-solid.iso-gold>.iso-shade[data-shade="1"]{fill:#c08c13}
+.iso .iso-solid.iso-gold>.iso-shade[data-shade="2"]{fill:#dba51b}
+.iso .iso-solid.iso-gold>.iso-shade[data-shade="3"]{fill:#f0bd30}
+.iso .iso-solid.iso-gold>.iso-top{fill:#ffd866}
+.iso .iso-solid.iso-gold .iso-edge{stroke:#7c5808}
+.iso .iso-solid.iso-gold .iso-crease,.iso .iso-solid.iso-gold .iso-bevel{stroke:#a87a0e}

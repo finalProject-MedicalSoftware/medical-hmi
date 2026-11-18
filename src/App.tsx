@@ -9,12 +9,27 @@ import { STATE_FRAMES } from "./sim/stateFrames";
 import { SAMPLE_BRIEF } from "./sim/demo";
 import type { RobotState } from "./states/machine";
 
+import { IsoScene } from "./scenes/iso/IsoScene";
+import * as S from "./scenes/iso/scenes3d";
+
+/** QA visual: ?view=scene&s=rotate|pickup|give|thanks|notcollected|call|what|times|meal|calendar|special|face&t=detik */
+function ScenePreview() {
+  const n = params.get("s") ?? "rotate";
+  const t = Number(params.get("t") ?? "3");
+  const map: Record<string, S.Build> = {
+    rotate: S.rotateScene, pickup: S.pickupScene, give: S.giveScene, thanks: S.thanksScene, notcollected: S.notCollectedScene, call: S.callScene,
+    what: S.whatScene(2, "tablet", "ORAL"), times: S.timesScene(3), meal: S.mealScene("AFTER_MEAL"), calendar: S.calendarScene(10),
+    special: S.specialScene("HIGH_ALERT"), face: S.faceRobot((params.get("expr") as Expression) ?? "neutral"),
+  };
+  return <div style={{ position: "fixed", inset: 0, background: "#0B0F14" }}><IsoScene build={map[n] ?? S.rotateScene} reduced start={t} label={n} /></div>;
+}
+
 const params = new URLSearchParams(window.location.search);
 const reducedPref = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 /**
  * `?view=face` = layar kiosk penuh (yang dilihat pasien).
- *   `&mode=eyes|emoji`   mode wajah
+ *   `&mode=care|eyes|robot3d`   mode wajah
  *   `&expr=<ekspresi>`   tahan satu ekspresi (uji visual)
  *   `&state=<STATE>`     paksa satu state + BRIEF contoh (QA visual layar, mis. PRESENTING)
  *   `&link=local&ws=ws://IP:8765&robot=TFRB5&ui=TFUI5`   tersambung ke WS lokal robot (tanpa token)
@@ -22,12 +37,13 @@ const reducedPref = () => window.matchMedia?.("(prefers-reduced-motion: reduce)"
  */
 export function App() {
   const [reduced] = useState(reducedPref);
+  if (params.get("view") === "scene") return <ScenePreview />;
   if (params.get("view") === "face") return <Kiosk reduced={reduced} />;
   return <Simulator reducedMotion={reduced} />;
 }
 
 function Kiosk({ reduced }: { reduced: boolean }) {
-  const mode: FaceMode = params.get("mode") === "emoji" ? "emoji" : params.get("mode") === "eyes" ? "eyes" : "lens";
+  const mode: FaceMode = (["eyes", "robot3d"].includes(params.get("mode") ?? "") ? (params.get("mode") as FaceMode) : "care");
   const expr = params.get("expr") as Expression | null;
   const cfg: LinkConfig = params.get("link") === "local"
     ? { ...DEFAULT_CONFIG, mode: "local", url: params.get("ws") ?? "ws://localhost:8765", robotId: params.get("robot") ?? DEFAULT_CONFIG.robotId, uiId: params.get("ui") ?? DEFAULT_CONFIG.uiId }

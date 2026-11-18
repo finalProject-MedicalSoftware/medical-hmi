@@ -73,3 +73,10 @@ Layar koridor = wajah saja; data obat baru muncul saat robot `ARRIVED`/`PRESENTI
 - **Wajah "Lensa"** (default, desain sendiri, `src/face/LensFace.tsx` + `lensModel.ts`): mata lensa squircle, pupil gelap + kilau terpisah (tidak menyatu dengan mata), ekspresi dari kelopak (bukan alis), iris berubah warna (cyan/merah/biru/pink), mulut mungil. Mode "Klasik" (mata pil) tetap ada dengan warna mata digelapkan.
 - **Menu klik dua kali** layar penuh: rail Status / Sambungan / Wajah / Panggilan / Simulasi.
 - Baterai rendah kini berlaku juga dari state ERROR/SLEEPING; tombol "Baterai rendah"/"Galat" di simulator mereset ke IDLE dulu.
+
+## Revisi 3 (2026-11-19): M4 + M6 + visual
+- **Mode wajah** (M6): `Care` (default, mata pil + pupil + alis + mulut + iris berwarna, desain sendiri), `Klasik NEVO` (mata pil polos), `Robot 3D` (robot NEVO isometrik berlayar wajah, kit anatomy). Mode Lensa dan Emoji dihapus.
+- **Robot NEVO 3D** (`src/scenes/iso/nevo.ts`) mengikuti foto `public/images/nevo`: badan putih, panel depan gelap + bar sensor, aksen merah, strip LED cyan, kepala berlayar dengan pita merah + cincin telinga, tray obat gelap di BELAKANG (2 rak + bin).
+- **Semua adegan jadi isometrik 3D** (`scenes3d.ts`): menyapa, putar 180°, ambil obat, terima kasih, tidak diambil, telepon, dosis/jumlah, jam minum, makan, kalender hari, penanganan khusus. QA visual: `?view=scene&s=<nama>&t=<detik>`.
+- **M4 kamera** (`src/vision/`): MediaPipe (WASM + model di `public/`; `npm run prepare:vision`, otomatis saat `dev`/`build`). Opt-in di Pengaturan > Kamera. Fitur: mata mengikuti wajah, bangun dari tidur saat ada orang, balas lambaian (telapak terbuka bolak-balik, `wave.ts` + tes). Diproses di tablet, tidak merekam/mengirim gambar; mati saat panggilan video.
+- **Menu klik dua kali**: header + rel chip bergrup (Umum / Pengalaman / Pengembang), kartu, kartu pilihan wajah dengan pratinjau hidup, saklar kamera.

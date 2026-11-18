@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FACE_MODES, type FaceMode } from "../face/Face";
+import { Face, FACE_MODES, type FaceMode } from "../face/Face";
+import { useVision } from "../vision/useVision";
 import { EXPRESSION_NAMES, EMOJI, type Expression } from "../face/expressions";
 import { expressionFor, shouldShowPatientData, STATE_LABELS, type RobotState } from "../states/machine";
 import { Stage } from "../Stage";
@@ -10,11 +11,13 @@ import { useCall, loadCallSettings, saveCallSettings, type CallSettings } from "
 import { DEMO_STEPS, SAMPLE_BRIEF } from "./demo";
 import { STATE_FRAMES } from "./stateFrames";
 
-type MenuTab = "status" | "link" | "face" | "call" | "sim";
-const MENU_TABS: { id: MenuTab; label: string; icon: string }[] = [
-  { id: "status", label: "Status", icon: "◉" }, { id: "link", label: "Sambungan", icon: "⌁" }, { id: "face", label: "Wajah", icon: "☺" },
-  { id: "call", label: "Panggilan", icon: "☎" }, { id: "sim", label: "Simulasi", icon: "▶" },
+type MenuTab = "status" | "link" | "face" | "camera" | "call" | "sim";
+const MENU_GROUPS: { label: string; tabs: { id: MenuTab; label: string; icon: string }[] }[] = [
+  { label: "Umum", tabs: [{ id: "status", label: "Status", icon: "◉" }, { id: "link", label: "Sambungan", icon: "⌁" }] },
+  { label: "Pengalaman", tabs: [{ id: "face", label: "Wajah", icon: "☺" }, { id: "camera", label: "Kamera", icon: "◎" }, { id: "call", label: "Panggilan", icon: "☎" }] },
+  { label: "Pengembang", tabs: [{ id: "sim", label: "Simulasi", icon: "▶" }] },
 ];
+const MENU_TABS = MENU_GROUPS.flatMap((g) => g.tabs.map((t) => ({ ...t, group: g.label })));
 
 interface LogLine { at: string; text: string }
 
@@ -22,7 +25,7 @@ const STATUS_LABEL = { off: "Tidak tersambung", connecting: "Menyambung…", ope
 
 export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
   const sidebar = new URLSearchParams(window.location.search).get("layout") === "sidebar";
-  const [mode, setModeState] = useState<FaceMode>(() => { try { const v = localStorage.getItem("nevo-hmi-face"); return v === "emoji" || v === "eyes" ? v : "lens"; } catch { return "lens"; } });
+  const [mode, setModeState] = useState<FaceMode>(() => { try { const v = localStorage.getItem("nevo-hmi-face"); return v === "eyes" ? v : "care"; } catch { return "care"; } });
   const setMode = (m: FaceMode) => { setModeState(m); try { localStorage.setItem("nevo-hmi-face", m); } catch { /* abaikan */ } };
   const [open, setOpen] = useState(sidebar);
   const [tab, setTab] = useState<MenuTab>("status");
@@ -30,6 +33,8 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
   const { hmi, cfg, setCfg, status, detail, inject, subscribe, connect, disconnect, send } = useHmi();
   // sambung otomatis ke konfigurasi tersimpan (token gateway tidak tersimpan, jadi hanya mode lokal)
   useEffect(() => { if (cfg.mode === "local") connect(cfg); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const [visionOn, setVisionOnState] = useState<boolean>(() => { try { return localStorage.getItem("nevo-hmi-vision") === "1"; } catch { return false; } });
+  const setVisionOn = (v: boolean) => { setVisionOnState(v); try { localStorage.setItem("nevo-hmi-vision", v ? "1" : "0"); } catch { /* abaikan */ } };
   const [callSettings, setCallSettingsState] = useState<CallSettings>(loadCallSettings);
   const setCallSettings = (c: CallSettings) => { setCallSettingsState(c); saveCallSettings(c); };
   const [override, setOverride] = useState<Expression | null>(null);
@@ -86,10 +91,26 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
     </label>
   );
 
+  const vision = useVision(visionOn && call.call.phase === "idle");
+  const idleLike = hmi.state === "IDLE" || hmi.state === "SLEEPING";
+  const lastPresent = useRef(false);
+  useEffect(() => {
+    if (vision.present && !lastPresent.current && hmi.state === "SLEEPING") { inject({ code: "READY", data: {} }); note("kamera: ada orang, bangun"); }
+    lastPresent.current = vision.present;
+  }, [vision.present, hmi.state, inject, note]);
+  const lastWaves = useRef(0);
+  useEffect(() => {
+    if (vision.waves === lastWaves.current) return;
+    lastWaves.current = vision.waves;
+    if (!idleLike) return;
+    inject({ code: "READY", data: {} }); setOverride("greeting"); note("kamera: lambaian terdeteksi");
+    const id = setTimeout(() => setOverride((o) => (o === "greeting" ? null : o)), 3500);
+    return () => clearTimeout(id);
+  }, [vision.waves, idleLike, inject, note]);
   const canCall = hmi.state === "ARRIVED" || hmi.state === "PRESENTING" || hmi.state === "WAITING_PICKUP";
   const stageEl = (
     <div className="stage" onPointerMove={onPointer} onPointerLeave={() => setGaze(undefined)} onDoubleClick={() => setOpen((o) => !o)}>
-      <Stage hmi={hmi} mode={mode} gaze={gaze} reduced={reducedMotion} override={override} onSend={onSend} />
+      <Stage hmi={hmi} mode={mode} gaze={gaze ?? vision.gaze} reduced={reducedMotion} override={override} onSend={onSend} />
       {canCall && call.call.phase === "idle" && <button className="callFab" onClick={(e) => { e.stopPropagation(); void call.start(); }} onDoubleClick={(e) => e.stopPropagation()}>📞 Panggil dokter</button>}
       <CallOverlay call={call.call} local={call.local} remote={call.remote} error={call.error} onAccept={call.accept} onDecline={call.decline} onHangup={call.hangup} />
     </div>
@@ -137,8 +158,13 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
 
         <div className="card" hidden={!show("face")}>
           <h2>Mode wajah</h2>
-          <div className="row">
-            {FACE_MODES.map((m) => (<button key={m.id} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>{m.label}</button>))}
+          <div className="tiles">
+            {FACE_MODES.map((m) => (
+              <button key={m.id} className="tile" aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
+                <span className="tileArt"><Face mode={m.id} expression="friendly" reducedMotion /></span>
+                <span className="tileLabel">{m.label}</span>
+              </button>
+            ))}
           </div>
         </div>
 
@@ -174,6 +200,19 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
           </div>
         </div>
 
+        <div className="card" hidden={!show("camera")}>
+          <h2>Kamera pintar (M4)</h2>
+          <label className="switchRow"><span><b>Deteksi orang & lambaian</b><small>Mata mengikuti wajah, bangun saat ada orang, balas lambaian. Diproses di tablet, tidak merekam atau mengirim gambar.</small></span>
+            <input type="checkbox" role="switch" checked={visionOn} onChange={(e) => setVisionOn(e.target.checked)} /></label>
+          <div className="row" style={{ marginTop: 8 }}>
+            <span className={`pill ${vision.status === "on" ? "ok" : vision.status === "error" ? "warn" : ""}`} role="status">
+              {vision.status === "off" ? "Mati" : vision.status === "loading" ? "Memuat model…" : vision.status === "on" ? (vision.present ? "Ada orang" : "Tidak ada orang") : `Galat: ${vision.error}`}
+            </span>
+            <span className="pill">Lambaian: {vision.waves}</span>
+          </div>
+          <p className="muted">Kamera mati otomatis saat panggilan video. Model: MediaPipe (di folder public/models, <code>npm run prepare:vision</code>).</p>
+        </div>
+
         <div className="card" hidden={!show("call")}>
           <h2>Panggilan video</h2>
           <div className="row">
@@ -199,15 +238,19 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
         if (sidebar) return panelEl;
         return (
           <div className="menu" role="dialog" aria-label="Menu pengaturan" onDoubleClick={(e) => e.stopPropagation()}>
+            <header className="menuTop">
+              <div className="menuBrand"><span className="menuLogo">NEVO</span><span className="menuEyebrow">Konfigurasi<br /><b>Pengaturan</b></span></div>
+              <div className="menuChips"><span className="chip teal">{MENU_TABS.find((t) => t.id === tab)?.group}</span><span className="chip">{STATE_LABELS[hmi.state]}</span><button className="menuClose" onClick={() => setOpen(false)}>Tutup ✕</button></div>
+            </header>
             <nav className="menuRail" aria-label="Bagian menu">
-              <div className="menuLogo">NEVO</div>
-              {MENU_TABS.map((t) => (
-                <button key={t.id} className="menuTab" aria-current={tab === t.id} onClick={() => setTab(t.id)}><span aria-hidden="true">{t.icon}</span>{t.label}</button>
+              {MENU_GROUPS.map((g) => (
+                <div className="menuGroup" key={g.label}><span className="menuGroupLabel">{g.label}</span>
+                  {g.tabs.map((t) => (<button key={t.id} className="menuTab" aria-current={tab === t.id} onClick={() => setTab(t.id)}><span aria-hidden="true">{t.icon}</span>{t.label}</button>))}
+                </div>
               ))}
-              <button className="menuClose" onClick={() => setOpen(false)}>Tutup</button>
             </nav>
             <section className="menuBody">
-              <header className="menuHead"><h1>{MENU_TABS.find((t) => t.id === tab)?.label}</h1><span className="pill">{STATE_LABELS[hmi.state]}</span></header>
+              <h1 className="menuTitle">{MENU_TABS.find((t) => t.id === tab)?.label}</h1>
               {panelEl}
               <footer className="muted">Klik dua kali layar untuk menutup menu.</footer>
             </section>

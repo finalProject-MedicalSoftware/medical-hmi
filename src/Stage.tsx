@@ -3,8 +3,7 @@ import { Face, type FaceMode } from "./face/Face";
 import type { Expression } from "./face/expressions";
 import { expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
 import { buildTimeline, type Entry } from "./meds/timeline";
-import { CalendarScene, MealScene, SpecialScene, TimesScene, WhatScene } from "./scenes/meds";
-import { CallScene, GiveScene, NotCollectedScene, PickupScene, RotateScene, ThanksScene } from "./scenes/flow";
+import { CalendarScene, CallScene, GiveScene, MealScene, NotCollectedScene, PickupScene, RotateScene, SpecialScene, ThanksScene, TimesScene, WhatScene } from "./scenes/iso";
 
 /** Batas tampilan (robot punya timeout sendiri): pengingat lembut 60 dtk, batas 120 dtk. */
 export const PICKUP_REMINDER_MS = 60_000;

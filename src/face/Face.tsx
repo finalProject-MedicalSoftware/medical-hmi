@@ -1,14 +1,16 @@
 import { EyesFace } from "./EyesFace";
-import { LensFace } from "./LensFace";
-import { EmojiFace } from "./EmojiFace";
+import { CareFace } from "./CareFace";
+import { IsoScene } from "../scenes/iso/IsoScene";
+import { faceRobot } from "../scenes/iso/scenes3d";
+import { useMemo } from "react";
 import { useIdleLife } from "./useIdleLife";
 import type { Expression } from "./expressions";
 
-export type FaceMode = "lens" | "eyes" | "emoji";
+export type FaceMode = "care" | "eyes" | "robot3d";
 export const FACE_MODES: { id: FaceMode; label: string }[] = [
-  { id: "lens", label: "Lensa (default)" },
-  { id: "eyes", label: "Klasik" },
-  { id: "emoji", label: "Emoji" },
+  { id: "care", label: "Care (default)" },
+  { id: "eyes", label: "Klasik NEVO" },
+  { id: "robot3d", label: "Robot 3D" },
 ];
 
 export interface FaceProps {
@@ -21,9 +23,11 @@ export interface FaceProps {
 
 /** Pemilih mode: satu model ekspresi, renderer berbeda. Tidur = mata diam tanpa kedip/pandangan. */
 export function Face({ mode, expression, gaze, reducedMotion = false }: FaceProps) {
+  const robotBuild = useMemo(() => faceRobot(expression), [expression]);
   const alive = !reducedMotion && expression !== "sleeping";
   const idle = useIdleLife(alive);
   const g = gaze ?? idle.gaze;
   const props = { expression, gaze: g, blink: idle.blink, reducedMotion };
-  return mode === "emoji" ? <EmojiFace {...props} /> : mode === "eyes" ? <EyesFace {...props} /> : <LensFace {...props} />;
+  if (mode === "robot3d") return <IsoScene build={robotBuild} reduced={reducedMotion} label="Robot NEVO" />;
+  return mode === "eyes" ? <EyesFace {...props} /> : <CareFace {...props} />;
 }

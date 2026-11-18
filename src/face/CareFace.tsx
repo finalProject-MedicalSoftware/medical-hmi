@@ -1,14 +1,21 @@
 import { motion, AnimatePresence, type Transition } from "framer-motion";
 import { EMOJI, type Expression } from "./expressions";
-import { LENS, TINTS, eyePolygon, heartAt, type LensMouth } from "./lensModel";
+import { CARE, TINTS, eyePolygon, heartAt, type CareMouth } from "./careModel";
 import { Accents } from "./EyesFace";
 import { COLORS } from "./palette";
 
-interface Props { expression: Expression; gaze?: { x: number; y: number }; blink?: boolean; reducedMotion?: boolean }
+interface Props { nested?: boolean; expression: Expression; gaze?: { x: number; y: number }; blink?: boolean; reducedMotion?: boolean }
 
 const CX = 120, CY = 78;
 
-const MOUTH: Record<LensMouth, { d: string; fill?: boolean }> = {
+function browD(cx: number, top: number, w: number, side: -1 | 1, b: { lift: number; tilt: number; arch: number }, extra: number): string {
+  const y = top - 9 - b.lift - extra, bw = w / 2 + 5, t = b.tilt / 2;
+  const yOuter = y - t, yInner = y + t;
+  const [yl, yr] = side === -1 ? [yOuter, yInner] : [yInner, yOuter];
+  return `M ${cx - bw} ${yl} Q ${cx} ${(yl + yr) / 2 - b.arch * 1.6} ${cx + bw} ${yr}`;
+}
+
+const MOUTH: Record<CareMouth, { d: string; fill?: boolean }> = {
   none: { d: "" },
   tiny: { d: "M 111 132 Q 120 138 129 132" },
   smile: { d: "M 104 130 Q 120 144 136 130" },
@@ -19,9 +26,9 @@ const MOUTH: Record<LensMouth, { d: string; fill?: boolean }> = {
   wave: { d: "M 104 134 q 8 -8 16 0 t 16 0" },
 };
 
-/** Mode `lens` (default): mata lensa kaca + kelopak ekspresif + iris berwarna + mulut mungil. */
-export function LensFace({ expression, gaze = { x: 0, y: 0 }, blink = false, reducedMotion = false }: Props) {
-  const p = LENS[expression];
+/** Mode `care` (default): mata pil + pupil, kelopak, alis ekspresif, iris berwarna, mulut mungil. */
+export function CareFace({ nested = false, expression, gaze = { x: 0, y: 0 }, blink = false, reducedMotion = false }: Props) {
+  const p = CARE[expression];
   const t = TINTS[p.tint];
   const spring: Transition = reducedMotion ? { duration: 0.12 } : { type: "spring", stiffness: 210, damping: 22, mass: 0.8 };
   const quick: Transition = { duration: 0.07, ease: "easeOut" };
@@ -31,13 +38,13 @@ export function LensFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
 
   return (
     <svg viewBox="0 0 240 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label={EMOJI[expression]}
-      data-mode="lens" data-expression={expression} style={{ width: "100%", height: "100%", display: "block" }}>
+      data-mode="care" data-expression={expression} {...(nested ? { width: 240, height: 160 } : {})} style={nested ? undefined : { width: "100%", height: "100%", display: "block" }}>
       <defs>
-        <radialGradient id="lens-body" cx="50%" cy="38%" r="75%">
+        <radialGradient id="care-body" cx="50%" cy="38%" r="75%">
           <stop offset="0%" stopColor={t.mid} style={stop} />
           <stop offset="100%" stopColor={t.edge} style={stop} />
         </radialGradient>
-        <filter id="lens-glow" x="-40%" y="-40%" width="180%" height="180%">
+        <filter id="care-glow" x="-40%" y="-40%" width="180%" height="180%">
           <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="b" />
           <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
@@ -53,11 +60,11 @@ export function LensFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
             const d = eyePolygon(cx, cy, p.w, h, side, cov, p.tilt, p.low);
             const px = cx + gx * p.w * 0.16, py = cy + gy * h * 0.14 + 2 - p.low * h * 0.3;
             const pr = p.w * 0.24 * p.pupil;
-            const id = `lens-clip-${side}`;
+            const id = `care-clip-${side}`;
             return (
-              <g key={side} filter="url(#lens-glow)">
+              <g key={side} filter="url(#care-glow)">
                 <clipPath id={id}><motion.path initial={false} animate={{ d }} transition={blink ? quick : spring} /></clipPath>
-                <motion.path data-part="eye" initial={false} animate={{ d }} transition={blink ? quick : spring} fill="url(#lens-body)" />
+                <motion.path data-part="eye" initial={false} animate={{ d }} transition={blink ? quick : spring} fill="url(#care-body)" />
                 <g clipPath={`url(#${id})`}>
                   {p.low >= 0.5 ? null : p.heart ? (
                     <path d={heartAt(px, py - 2, pr * 1.15)} fill="#5A0F33" style={{ transition: "d .3s" }} />
@@ -72,6 +79,8 @@ export function LensFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
                 </g>
                 <motion.path initial={false} animate={{ opacity: p.lash ? 1 : 0 }} transition={quick}
                   d={`M ${cx - p.w / 2} ${cy} Q ${cx} ${cy + 13} ${cx + p.w / 2} ${cy}`} fill="none" stroke={t.mid} strokeWidth={5} strokeLinecap="round" />
+                <motion.path initial={false} animate={{ d: browD(cx, cy - h / 2 + cov * h, p.w, side, p.brow, side === 1 ? p.brow.lift2 ?? 0 : 0), opacity: p.brow.show }}
+                  transition={spring} fill="none" stroke={t.ring} strokeWidth={5} strokeLinecap="round" />
               </g>
             );
           })}
