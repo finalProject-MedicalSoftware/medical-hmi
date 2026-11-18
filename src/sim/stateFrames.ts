@@ -1,0 +1,18 @@
+import type { RobotState } from "../states/machine";
+
+/** Frame yang memaksa state tertentu (coba tiap layar tanpa robot). */
+export const STATE_FRAMES: Partial<Record<RobotState, unknown>> = {
+  IDLE: { code: "PHASE", data: { phase: "IDLE" } },
+  TASK_RECEIVED: { code: "ACK", data: { command_id: "OP", status: "ENQUEUED" } },
+  MOVING: { code: "POSITION", data: { x: 1, y: 1 } },
+  ARRIVED: { code: "GOAL_COMPLETE", data: { sequence: 1 } },
+  IN_CALL: { code: "PHASE", data: { sequence: 1, phase: "IN_CALL" } },
+  ROTATING: { code: "PHASE", data: { sequence: 1, phase: "ROTATING" } },
+  WAITING_PICKUP: { code: "PHASE", data: { sequence: 1, phase: "WAITING_PICKUP" } },
+  COLLECTED: { code: "PHASE", data: { sequence: 1, phase: "COLLECTED" } },
+  NOT_COLLECTED: { code: "PHASE", data: { sequence: 1, phase: "NOT_COLLECTED" } },
+  STUCK: { code: "ROBOT_STUCK", data: { sequence: 1, reason: "simulasi" } },
+  LOW_BATTERY: { code: "POSITION", data: { battery: 12 } },
+  ERROR: { code: "ERROR", data: { error_code: "SIM", error_message: "simulasi" } },
+};
+

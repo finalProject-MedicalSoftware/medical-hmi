@@ -1,8 +1,10 @@
-/** Warna wajah sesuai robot NEVO: layar hitam, mata putih, aksen merah merek & cyan LED. */
+/** Warna wajah NEVO (mengikuti set ekspresi NEVO): layar gelap, mata putih-cyan berpendar, aksen merah/biru/amber. */
 export const COLORS = {
-  screen: "#000000",
-  eye: "#F4F7FA",
-  red: "#E1251B",
+  screen: "#0B0F14",
+  eye: "#E0F7F7",
+  red: "#D7263D",
+  blue: "#3B82F6",
+  amber: "#F59E0B",
   cyan: "#22D3EE",
   muted: "#5B6472",
 } as const;

@@ -1,5 +1,6 @@
 import { motion, type Transition } from "framer-motion";
-import { EXPRESSIONS, EMOJI, type Expression } from "./expressions";
+import { EMOJI_PARAMS } from "./emojiModel";
+import { EMOJI, type Expression } from "./expressions";
 import { COLORS } from "./palette";
 
 /**
@@ -28,7 +29,7 @@ function mouthPath(curve: number, open: number) {
 }
 
 export function EmojiFace({ expression, gaze = { x: 0, y: 0 }, blink = false, reducedMotion = false }: Props) {
-  const p = EXPRESSIONS[expression];
+  const p = EMOJI_PARAMS[expression];
   const spring: Transition = reducedMotion ? { duration: 0.15 } : { type: "spring", stiffness: 170, damping: 20 };
   const closed = blink || p.lidTop >= 0.9;
   const happyEyes = p.lidBottom >= 0.3 && !closed;

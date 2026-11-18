@@ -1,11 +1,13 @@
-import { motion, AnimatePresence, type Transition } from "framer-motion";
-import { EXPRESSIONS, EMOJI, type Expression, type FaceParams } from "./expressions";
+import { motion, AnimatePresence, type TargetAndTransition, type Transition } from "framer-motion";
+import { EXPRESSIONS, EMOJI, type Accent, type Expression, type FaceParams, type Mouth } from "./expressions";
 import { COLORS } from "./palette";
 
-/** Mode `eyes`: mata persegi membulat putih + kelopak + alis merah, seperti layar kepala robot. */
+/**
+ * Mode `eyes`: mata pil berpendar + alis melengkung (bahasa visual NEVO).
+ * Kedip = mata memipih (squash), alis ikut turun sedikit; pandangan menggeser mata dan kilau.
+ */
 
-const VB_W = 1600, VB_H = 1000, CX = 800, CY = 470, GAP = 260;
-const GAZE_X = 90, GAZE_Y = 60;
+const CX = 120, CY = 78;
 
 interface Props {
   expression: Expression;
@@ -14,69 +16,100 @@ interface Props {
   reducedMotion?: boolean;
 }
 
-function eyeGeometry(p: FaceParams, side: -1 | 1, gaze: { x: number; y: number }) {
-  const cx = CX + side * (GAP / 2 + p.eyeW / 2) + gaze.x * GAZE_X;
-  const cy = CY + gaze.y * GAZE_Y;
-  return { x: cx - p.eyeW / 2, y: cy - p.eyeH / 2, w: p.eyeW, h: p.eyeH, cx, cy };
+type Side = -1 | 1;
+
+function eyeH(p: FaceParams, side: Side, blink: boolean): number {
+  const full = p.h * (side === 1 ? p.hR : 1);
+  return Math.max(3, blink || p.closed ? 3 : full);
 }
 
-/** Kelopak atas: tepi bawahnya miring (+slant = sudut dalam turun). Mata kiri: sudut dalam di kanan. */
-function upperLid(g: ReturnType<typeof eyeGeometry>, p: FaceParams, side: -1 | 1, closed: boolean) {
-  const amount = closed ? 1 : p.lidTop;
-  const edge = g.y + amount * g.h;
-  const half = closed ? 0 : p.lidSlant / 2;
-  const innerY = edge + half, outerY = edge - half;
-  const [yL, yR] = side === -1 ? [outerY, innerY] : [innerY, outerY];
-  const xL = g.x - 12, xR = g.x + g.w + 12, top = g.y - 260;
-  return `M ${xL} ${top} L ${xR} ${top} L ${xR} ${yR} L ${xL} ${yL} Z`;
+/** Pil dengan tepi atas miring/melengkung; selalu struktur perintah sama supaya dapat di-tween. */
+function pillPath(cx: number, cy: number, p: FaceParams, side: Side, h: number): string {
+  const w = p.w, xL = cx - w / 2, xR = cx + w / 2;
+  const top = cy - h / 2, bot = cy + h / 2;
+  const rT = Math.min(p.rTop, w / 2, h / 2), rB = Math.min(w / 2, h / 2);
+  const s = p.slant / 2;
+  const tl = top + (side === -1 ? -s : s), tr = top + (side === -1 ? s : -s);
+  const k = rT / w;
+  const mid = (tl + tr) / 2 - p.arch;
+  return [
+    `M ${xL} ${tl + rT}`,
+    `Q ${xL} ${tl} ${xL + rT} ${tl + (tr - tl) * k}`,
+    `Q ${cx} ${mid} ${xR - rT} ${tr - (tr - tl) * k}`,
+    `Q ${xR} ${tr} ${xR} ${tr + rT}`,
+    `L ${xR} ${bot - rB}`,
+    `Q ${xR} ${bot} ${xR - rB} ${bot}`,
+    `L ${xL + rB} ${bot}`,
+    `Q ${xL} ${bot} ${xL} ${bot - rB}`,
+    "Z",
+  ].join(" ");
 }
 
-/** Kelopak bawah melengkung ke atas: membuat mata "tersenyum" (^^). */
-function lowerLid(g: ReturnType<typeof eyeGeometry>, p: FaceParams) {
-  const edge = g.y + g.h - p.lidBottom * g.h * 0.55;
-  const lift = p.lidBottom * g.h * 0.9;
-  const xL = g.x - 12, xR = g.x + g.w + 12, bottom = g.y + g.h + 260;
-  return `M ${xL} ${bottom} L ${xL} ${edge} Q ${g.cx} ${edge - lift} ${xR} ${edge} L ${xR} ${bottom} Z`;
+const arcPath = (cx: number, cy: number, w: number) => `M ${cx - w / 2 - 4} ${cy + 12} Q ${cx} ${cy - 26} ${cx + w / 2 + 4} ${cy + 12}`;
+const heartPath = (cx: number, cy: number) =>
+  `M ${cx} ${cy + 24} C ${cx - 38} ${cy} ${cx - 22} ${cy - 32} ${cx} ${cy - 11} C ${cx + 22} ${cy - 32} ${cx + 38} ${cy} ${cx} ${cy + 24} Z`;
+
+function browPath(cx: number, cy: number, p: FaceParams, side: Side, h: number, blink: boolean): string {
+  const y = cy - h / 2 - p.brow.y + (blink ? 2 : 0);
+  const x1 = cx - p.w / 2 - 3, x2 = cx + p.w / 2 + 3;
+  const t = p.brow.tilt / 2;
+  const [y1, y2] = side === -1 ? [y - t, y + t] : [y + t, y - t];
+  return `M ${x1} ${y1} Q ${cx} ${(y1 + y2) / 2 - p.brow.arch * 1.6} ${x2} ${y2}`;
 }
 
-function brow(g: ReturnType<typeof eyeGeometry>, p: FaceParams, side: -1 | 1) {
-  const y = g.y - p.browY;
-  const inner = y + p.browTilt / 2, outer = y - p.browTilt / 2;
-  const [yL, yR] = side === -1 ? [outer, inner] : [inner, outer];
-  return `M ${g.x + 20} ${yL} L ${g.x + g.w - 20} ${yR}`;
-}
+const MOUTH: Record<Mouth, string> = {
+  none: "M 112 132 L 128 132",
+  flat: "M 108 132 L 132 132",
+  wave: "M 104 133 q 8 -8 16 0 t 16 0",
+  o: "M 114 130 a 6 6 0 1 0 12 0 a 6 6 0 1 0 -12 0",
+  frown: "M 106 136 Q 120 124 134 136",
+};
 
-function Extras({ expression }: { expression: Expression }) {
-  const common = { initial: { opacity: 0, scale: 0.8 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: 0.8 } };
-  switch (expression) {
-    case "sleeping":
+function Accents({ accent, reduced }: { accent: Accent; reduced: boolean }) {
+  const fade = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } };
+  const loop = (a: TargetAndTransition, d = 2.4): { animate: TargetAndTransition; transition: Transition } =>
+    reduced ? { animate: {}, transition: {} } : { animate: a, transition: { duration: d, repeat: Infinity, ease: "easeInOut" } };
+  switch (accent) {
+    case "blush":
       return (
-        <motion.g key="zzz" {...common} fill={COLORS.cyan} fontFamily="system-ui, sans-serif" fontWeight={700}>
-          <motion.text x={1230} y={300} fontSize={90} animate={{ y: [300, 260, 300], opacity: [0.4, 1, 0.4] }} transition={{ duration: 3, repeat: Infinity }}>Z</motion.text>
-          <motion.text x={1320} y={220} fontSize={64} animate={{ y: [220, 185, 220], opacity: [0.3, 0.9, 0.3] }} transition={{ duration: 3, repeat: Infinity, delay: 0.6 }}>z</motion.text>
+        <motion.g key="blush" {...fade}>
+          <motion.ellipse cx={60} cy={118} rx={13} ry={6} fill={COLORS.red} {...loop({ opacity: [0.35, 0.65, 0.35] })} />
+          <motion.ellipse cx={180} cy={118} rx={13} ry={6} fill={COLORS.red} {...loop({ opacity: [0.35, 0.65, 0.35] })} />
         </motion.g>
       );
-    case "confused":
-      return <motion.text key="q" {...common} x={1270} y={260} fontSize={150} fontWeight={800} fill={COLORS.cyan} fontFamily="system-ui, sans-serif">?</motion.text>;
-    case "calling":
+    case "tear":
+      return <motion.path key="tear" {...fade} d="M70 118 Q61 131 70 137 Q79 131 70 118 Z" fill={COLORS.blue} {...loop({ y: [0, 10, 0], opacity: [0.4, 1, 0.4] }, 2.2)} />;
+    case "sweat":
+      return <motion.path key="sweat" {...fade} d="M196 22 Q187 35 196 41 Q205 35 196 22 Z" fill={COLORS.blue} {...loop({ y: [0, 6, 0], opacity: [0.4, 1, 0.4] }, 2.2)} />;
+    case "zzz":
       return (
-        <motion.circle key="ring" {...common} cx={CX} cy={850} r={40} fill="none" stroke={COLORS.cyan} strokeWidth={10}
-          animate={{ r: [40, 90], opacity: [0.9, 0] }} transition={{ duration: 1.4, repeat: Infinity }} />
+        <motion.g key="zzz" {...fade} fill="none" stroke={COLORS.eye} strokeLinecap="round" strokeLinejoin="round">
+          <motion.path d="M186 40 h12 l-12 13 h12" strokeWidth={4} {...loop({ y: [0, -5, 0], opacity: [0.4, 1, 0.4] }, 3)} />
+          <motion.path d="M202 18 h16 l-16 17 h16" strokeWidth={5} {...loop({ y: [0, -6, 0], opacity: [0.3, 1, 0.3] }, 3)} />
+        </motion.g>
       );
-    case "turning":
+    case "question":
       return (
-        <motion.g key="turn" {...common}>
-          <motion.g animate={{ rotate: 360 }} transition={{ duration: 1.8, repeat: Infinity, ease: "linear" }} style={{ transformOrigin: "800px 860px" }}>
-            <path d="M 700 860 A 100 100 0 0 1 900 860" fill="none" stroke={COLORS.red} strokeWidth={16} strokeLinecap="round" />
-            <path d="M 880 830 L 905 868 L 862 868 Z" fill={COLORS.red} />
+        <motion.g key="q" {...fade} stroke={COLORS.amber} strokeWidth={5} strokeLinecap="round" fill="none">
+          <path d="M194 26 A10 10 0 1 1 206 36 L206 42" />
+          <circle cx={206} cy={52} r={3.5} fill={COLORS.amber} stroke="none" />
+        </motion.g>
+      );
+    case "ring":
+      return <motion.circle key="ring" {...fade} cx={120} cy={144} r={6} fill="none" stroke={COLORS.cyan} strokeWidth={2.5} {...(reduced ? {} : { animate: { r: [6, 15], opacity: [0.9, 0] }, transition: { duration: 1.4, repeat: Infinity } })} />;
+    case "turn":
+      return (
+        <motion.g key="turn" {...fade}>
+          <motion.g {...(reduced ? {} : { animate: { rotate: 360 }, transition: { duration: 1.8, repeat: Infinity, ease: "linear" } })} style={{ transformOrigin: "120px 142px" }}>
+            <path d="M108 142 A12 12 0 0 1 132 142" fill="none" stroke={COLORS.red} strokeWidth={3} strokeLinecap="round" />
+            <path d="M128 136 L134 144 L124 144 Z" fill={COLORS.red} />
           </motion.g>
         </motion.g>
       );
-    case "love":
-      return (
-        <motion.path key="heart" {...common} d="M 800 900 C 760 860 700 860 700 810 C 700 770 760 760 800 800 C 840 760 900 770 900 810 C 900 860 840 860 800 900 Z"
-          fill={COLORS.red} animate={{ scale: [1, 1.12, 1] }} transition={{ duration: 1.1, repeat: Infinity }} style={{ transformOrigin: "800px 830px" }} />
-      );
+    case "anger":
+      return <motion.path key="anger" {...fade} d="M198 20 Q203 28 195 31 M214 20 Q209 28 217 31 M198 46 Q203 38 195 35 M214 46 Q209 38 217 35" fill="none" stroke={COLORS.red} strokeWidth={4} strokeLinecap="round" {...loop({ opacity: [0.5, 1, 0.5] }, 1.2)} />;
+    case "sparkle":
+      return <motion.path key="sp" {...fade} d="M200 22 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3 Z" fill={COLORS.amber} {...loop({ scale: [1, 1.25, 1], opacity: [0.6, 1, 0.6] }, 1.6)} style={{ transformOrigin: "200px 33px" }} />;
     default:
       return null;
   }
@@ -84,35 +117,51 @@ function Extras({ expression }: { expression: Expression }) {
 
 export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, reducedMotion = false }: Props) {
   const p = EXPRESSIONS[expression];
-  const spring: Transition = reducedMotion ? { duration: 0.15 } : { type: "spring", stiffness: 170, damping: 20, mass: 0.9 };
-  const lidT: Transition = blink ? { duration: 0.07 } : spring;
-  const accent = p.accent === "none" ? COLORS.muted : p.accent === "red" ? COLORS.red : COLORS.cyan;
+  const spring: Transition = reducedMotion ? { duration: 0.12 } : { type: "spring", stiffness: 220, damping: 21, mass: 0.8 };
+  const quick: Transition = { duration: blink ? 0.07 : 0.14, ease: "easeOut" };
+  const gx = gaze.x * 7, gy = gaze.y * 5;
 
   return (
-    <svg viewBox={`0 0 ${VB_W} ${VB_H}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={EMOJI[expression]}
+    <svg viewBox="0 0 240 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label={EMOJI[expression]}
       data-mode="eyes" data-expression={expression} style={{ width: "100%", height: "100%", display: "block" }}>
-      <rect width={VB_W} height={VB_H} fill={COLORS.screen} />
-      {/* Lampu samping (seperti "telinga" robot) mengikuti aksen ekspresi */}
-      {[-1, 1].map((s) => (
-        <motion.rect key={s} x={s === -1 ? 40 : VB_W - 64} y={380} width={24} height={180} rx={12}
-          animate={{ fill: accent, opacity: p.accent === "none" ? 0.35 : 0.9 }} transition={{ duration: 0.4 }} />
-      ))}
-      {([-1, 1] as const).map((side) => {
-        const g = eyeGeometry(p, side, gaze);
-        return (
-          <g key={side}>
-            <motion.rect data-part="eye" initial={false} animate={{ x: g.x, y: g.y, width: g.w, height: g.h, rx: p.eyeR }} transition={spring} fill={COLORS.eye} />
-            <motion.path initial={false} animate={{ d: lowerLid(g, p) }} transition={spring} fill={COLORS.screen} />
-            <motion.path initial={false} animate={{ d: upperLid(g, p, side, blink) }} transition={lidT} fill={COLORS.screen} />
-            {expression === "sleeping" && (
-              <path d={`M ${g.cx - g.w / 2} ${g.cy + 40} Q ${g.cx} ${g.cy + 110} ${g.cx + g.w / 2} ${g.cy + 40}`} fill="none" stroke={COLORS.eye} strokeWidth={22} strokeLinecap="round" />
-            )}
-            <motion.path initial={false} animate={{ d: brow(g, p, side), opacity: p.browShow }} transition={spring}
-              stroke={COLORS.red} strokeWidth={34} strokeLinecap="round" fill="none" />
-          </g>
-        );
-      })}
-      <AnimatePresence>{!reducedMotion && <Extras key={expression} expression={expression} />}</AnimatePresence>
+      <defs>
+        <filter id="eye-glow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
+      <rect width={240} height={160} fill={COLORS.screen} />
+
+      <motion.g animate={reducedMotion ? {} : { y: [0, -1.6, 0] }} transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}>
+        <g filter="url(#eye-glow)" style={{ transform: `translate(${gx}px, ${gy}px)`, transition: "transform 220ms ease-out" }}>
+          {([-1, 1] as const).map((side) => {
+            const cx = CX + side * (p.gap / 2), cy = CY + p.dy;
+            const h = eyeH(p, side, blink);
+            return (
+              <g key={side}>
+                <motion.path data-part="eye" initial={false} animate={{ d: pillPath(cx, cy, p, side, h), opacity: p.kind === "pill" ? 1 : 0 }} transition={blink ? quick : spring} fill={COLORS.eye} />
+                {p.kind === "pill" && !blink && !p.closed && (
+                  <ellipse cx={cx - p.w * 0.17 + gaze.x * 1.5} cy={cy - h / 2 + 9 + gaze.y} rx={3} ry={5} fill="#fff" opacity={0.55} />
+                )}
+                <motion.path initial={false} animate={{ opacity: p.kind === "arc" ? 1 : 0 }} transition={quick} d={arcPath(cx, cy, p.w)} fill="none" stroke={COLORS.eye} strokeWidth={10} strokeLinecap="round" />
+                <motion.path initial={false} animate={{ opacity: p.kind === "heart" ? 1 : 0 }} transition={quick} d={heartPath(cx, cy)} fill={COLORS.red} stroke={COLORS.red} strokeWidth={5} strokeLinejoin="round" />
+                <motion.path initial={false} animate={{ d: browPath(cx, cy, p, side, h, blink), opacity: p.brow.show }} transition={spring}
+                  fill="none" stroke={COLORS.eye} strokeWidth={5.5} strokeLinecap="round" />
+              </g>
+            );
+          })}
+        </g>
+        <AnimatePresence mode="wait">
+          {p.mouth !== "none" && (
+            <motion.path key={p.mouth} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} d={MOUTH[p.mouth]}
+              fill="none" stroke={COLORS.eye} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" />
+          )}
+        </AnimatePresence>
+      </motion.g>
+
+      <AnimatePresence>
+        <Accents key={expression + String(reducedMotion)} accent={p.accent} reduced={reducedMotion} />
+      </AnimatePresence>
     </svg>
   );
 }

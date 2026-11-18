@@ -77,4 +77,14 @@ describe("mesin status HMI", () => {
     expect(expressionFor("STUCK")).toBe("confused");
     expect(expressionFor("IN_CALL")).toBe("calling");
   });
+
+  it("BRIEF disimpan, dibuang saat robot berangkat lagi; BRIEF rusak diabaikan", () => {
+    const brief = { code: "BRIEF", data: { sequence: 1, items: [{ name: "Paracetamol", quantity: 3, unit: "tablet" }] } };
+    const arrived = run([opAck, { code: "POSITION", data: {} }, { code: "GOAL_COMPLETE", data: { sequence: 1 } }, brief]);
+    expect(arrived.brief?.items[0].name).toBe("Paracetamol");
+    expect(reduce(arrived, { code: "BRIEF", data: { items: [] } }, T0).brief?.items[0].name).toBe("Paracetamol");
+    const gone = reduce({ ...arrived, state: "COLLECTED", since: 0 }, { code: "POSITION", data: {} }, 10_000);
+    expect(gone.state).toBe("MOVING");
+    expect(gone.brief).toBeNull();
+  });
 });

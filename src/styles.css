@@ -26,3 +26,16 @@ button.primary { background: #22d3ee; border-color: #22d3ee; color: #031418; fon
 .muted { color: #9aa6b5; font-size: 12px; }
 label.range { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; font-size: 12px; color: #9aa6b5; }
 .privacy { margin-top: 10px; padding: 12px; border-radius: 10px; font-size: 14px; }
+
+/* Stage: wajah penuh, atau wajah kecil + adegan (container query, tanpa tergantung ukuran jendela) */
+.stage-root { container-type: size; width: 100%; height: 100%; display: flex; background: #0B0F14; position: relative; overflow: hidden; }
+.stage-root .faceBox { flex: 1 1 100%; min-width: 0; }
+.stage-root.split .faceBox { flex: 0 0 32%; align-self: center; height: 56%; }
+.stage-root .sceneBox { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2cqmin; padding: 3cqmin 4cqmin 3cqmin 1cqmin; }
+.sceneArt { position: relative; flex: 1 1 auto; min-height: 0; background: #121B27; border-radius: 3cqmin; padding: 2cqmin; }
+.caption { font-size: clamp(22px, 8cqmin, 120px); font-weight: 800; line-height: 1.1; text-align: center; color: #fff; text-wrap: balance; }
+.sub { font-size: clamp(14px, 4cqmin, 56px); text-align: center; color: #9aa6b5; }
+.dots { display: flex; justify-content: center; gap: 1.4cqmin; }
+.dots span { width: 1.8cqmin; height: 1.8cqmin; border-radius: 50%; background: #2a3544; }
+.dots span.on { background: #22d3ee; }
+.ring { position: absolute; top: 2cqmin; right: 2cqmin; width: 13cqmin; height: 13cqmin; }

@@ -1,6 +1,6 @@
 /**
- * Model ekspresi berparameter: satu sumber untuk semua mode wajah (eyes, emoji, nanti
- * friendly/realistic). Satuan panjang = koordinat viewBox 1600×1000 (layar 16:10).
+ * Model ekspresi mode `eyes` (bahasa visual NEVO: mata pil tinggi berpendar + alis melengkung).
+ * Satuan = koordinat viewBox 240×160. Satu sumber untuk semua ekspresi; mode emoji punya tabel sendiri.
  */
 
 export type Expression =
@@ -8,50 +8,55 @@ export type Expression =
   | "waiting" | "happy" | "sad" | "confused" | "tired" | "sleeping" | "concerned"
   | "angry" | "surprised" | "love";
 
+export type EyeKind = "pill" | "arc" | "heart";
+export type Accent = "none" | "blush" | "tear" | "sweat" | "zzz" | "question" | "ring" | "turn" | "anger" | "sparkle";
+export type Mouth = "none" | "flat" | "wave" | "o" | "frown";
+
 export interface FaceParams {
-  eyeW: number; // lebar mata
-  eyeH: number; // tinggi mata
-  eyeR: number; // radius sudut mata
-  lidTop: number; // 0 terbuka .. 1 tertutup dari atas
-  lidBottom: number; // 0 .. 1 menutup dari bawah (mata tersenyum)
-  lidSlant: number; // px; + = sudut dalam turun (marah), - = sudut dalam naik (sedih)
-  browY: number; // jarak alis di atas mata (px)
-  browTilt: number; // px; + = ujung dalam turun (marah), - = naik (sedih/khawatir)
-  browShow: number; // 0 sembunyi .. 1 tampil
-  mouthCurve: number; // -1 cemberut .. 1 senyum (dipakai mode emoji/friendly)
-  mouthOpen: number; // 0 .. 1
-  accent: "none" | "red" | "cyan"; // aksen warna pendamping (LED/aksen merek)
+  kind: EyeKind; // bentuk mata: pil (default), busur ^^ (senang), hati
+  w: number; // lebar pil
+  h: number; // tinggi pil
+  rTop: number; // radius sudut atas (w/2 = bulat penuh)
+  slant: number; // + = sudut dalam turun (marah), - = sudut dalam naik (sedih)
+  arch: number; // lengkung tepi atas (px)
+  hR: number; // pengali tinggi mata kanan (asimetris: bingung)
+  closed: number; // 0 terbuka .. 1 menutup (tidur)
+  gap: number; // jarak pusat kedua mata
+  dy: number; // geser vertikal
+  brow: { show: number; y: number; tilt: number; arch: number }; // alis
+  mouth: Mouth;
+  accent: Accent;
 }
 
 const base: FaceParams = {
-  eyeW: 300, eyeH: 380, eyeR: 80, lidTop: 0, lidBottom: 0, lidSlant: 0,
-  browY: 70, browTilt: 0, browShow: 0, mouthCurve: 0.2, mouthOpen: 0, accent: "none",
+  kind: "pill", w: 30, h: 62, rTop: 15, slant: 0, arch: 0, hR: 1, closed: 0, gap: 80, dy: 0,
+  brow: { show: 0, y: 10, tilt: 0, arch: 0 }, mouth: "none", accent: "none",
 };
-const f = (p: Partial<FaceParams>): FaceParams => ({ ...base, ...p });
+const f = (p: Partial<FaceParams>): FaceParams => ({ ...base, ...p, brow: { ...base.brow, ...p.brow } });
 
 export const EXPRESSIONS: Record<Expression, FaceParams> = {
   neutral: f({}),
-  eager: f({ eyeH: 400, browShow: 1, browY: 90, mouthCurve: 0.6, accent: "cyan" }),
-  focused: f({ eyeH: 300, lidTop: 0.12, browShow: 1, browY: 50, browTilt: 12, mouthCurve: 0 }),
-  greeting: f({ lidBottom: 0.35, browShow: 1, browY: 95, mouthCurve: 0.9, mouthOpen: 0.3, accent: "cyan" }),
-  friendly: f({ lidBottom: 0.2, mouthCurve: 0.6 }),
-  calling: f({ eyeH: 340, browShow: 1, browY: 80, mouthCurve: 0.4, accent: "cyan" }),
-  turning: f({ eyeW: 260, eyeH: 330, browShow: 1, browY: 80, browTilt: -8, mouthCurve: 0.1, accent: "red" }),
-  waiting: f({ lidTop: 0.08, lidBottom: 0.15, mouthCurve: 0.4 }),
-  happy: f({ lidBottom: 0.45, browShow: 1, browY: 100, mouthCurve: 1, mouthOpen: 0.4, accent: "cyan" }),
-  sad: f({ eyeH: 330, lidTop: 0.2, lidSlant: -45, browShow: 1, browY: 60, browTilt: -30, mouthCurve: -0.7 }),
-  confused: f({ eyeW: 280, lidTop: 0.15, lidSlant: 25, browShow: 1, browY: 85, browTilt: 20, mouthCurve: -0.1 }),
-  tired: f({ lidTop: 0.55, lidBottom: 0.05, browShow: 1, browY: 50, browTilt: -10, mouthCurve: -0.2 }),
-  sleeping: f({ lidTop: 1, lidBottom: 0, mouthCurve: 0 }),
-  concerned: f({ eyeH: 350, lidTop: 0.12, lidSlant: -25, browShow: 1, browY: 75, browTilt: -22, mouthCurve: -0.3, accent: "red" }),
-  angry: f({ eyeH: 300, lidTop: 0.3, lidSlant: 55, browShow: 1, browY: 40, browTilt: 35, mouthCurve: -0.6, accent: "red" }),
-  surprised: f({ eyeW: 330, eyeH: 440, eyeR: 140, browShow: 1, browY: 120, mouthCurve: 0, mouthOpen: 0.9 }),
-  love: f({ lidBottom: 0.3, browShow: 1, browY: 95, mouthCurve: 0.9, accent: "red" }),
+  eager: f({ h: 68, brow: { show: 1, y: 11, tilt: -2, arch: 4 }, accent: "sparkle" }),
+  focused: f({ h: 54, rTop: 9, slant: 7, brow: { show: 1, y: 6, tilt: 6, arch: 0 } }),
+  greeting: f({ kind: "arc", brow: { show: 1, y: 16, tilt: 0, arch: 5 }, accent: "blush" }),
+  friendly: f({ h: 58, brow: { show: 1, y: 13, tilt: -2, arch: 4 }, accent: "blush" }),
+  calling: f({ h: 56, brow: { show: 1, y: 12, tilt: 0, arch: 3 }, accent: "ring" }),
+  turning: f({ w: 27, h: 52, slant: 3, brow: { show: 1, y: 12, tilt: -3, arch: 2 }, accent: "turn" }),
+  waiting: f({ h: 58, slant: -4, brow: { show: 1, y: 11, tilt: -4, arch: 3 } }),
+  happy: f({ kind: "arc", brow: { show: 1, y: 16, tilt: 0, arch: 6 }, accent: "blush" }),
+  sad: f({ h: 50, rTop: 6, slant: -15, brow: { show: 1, y: 7, tilt: -11, arch: 0 }, mouth: "frown", accent: "tear" }),
+  confused: f({ hR: 0.62, slant: 4, brow: { show: 1, y: 12, tilt: 8, arch: 5 }, mouth: "wave", accent: "question" }),
+  tired: f({ h: 40, rTop: 6, slant: -8, brow: { show: 1, y: 8, tilt: -6, arch: 0 }, mouth: "wave", accent: "sweat" }),
+  sleeping: f({ h: 52, closed: 1, accent: "zzz" }),
+  concerned: f({ h: 56, rTop: 8, slant: -10, brow: { show: 1, y: 9, tilt: -9, arch: 2 }, mouth: "flat", accent: "sweat" }),
+  angry: f({ h: 48, rTop: 3, slant: 17, brow: { show: 1, y: 5, tilt: 11, arch: 0 }, mouth: "flat", accent: "anger" }),
+  surprised: f({ w: 44, h: 44, rTop: 22, brow: { show: 1, y: 14, tilt: 0, arch: 7 }, mouth: "o" }),
+  love: f({ kind: "heart", brow: { show: 0, y: 10, tilt: 0, arch: 0 }, accent: "blush" }),
 };
 
 export const EXPRESSION_NAMES = Object.keys(EXPRESSIONS) as Expression[];
 
-/** Deskripsi untuk mode emoji (juga dipakai sebagai label aksesibilitas). */
+/** Label aksesibilitas (juga dipakai tombol simulator). */
 export const EMOJI: Record<Expression, string> = {
   neutral: "Wajah tenang", eager: "Semangat", focused: "Fokus berjalan", greeting: "Menyapa",
   friendly: "Ramah", calling: "Sedang menelepon", turning: "Berputar sebentar", waiting: "Menunggu",

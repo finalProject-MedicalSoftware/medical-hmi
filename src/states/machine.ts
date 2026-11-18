@@ -1,4 +1,5 @@
 import type { Expression } from "../face/expressions";
+import { parseBrief, type Brief } from "../meds/types";
 
 /**
  * Mesin status HMI (murni, tanpa jaringan). Masukan = frame protokol robot NEVO/TIFA
@@ -16,6 +17,7 @@ export interface HmiState {
   lastTaskAt: number; // waktu aktivitas tugas terakhir (dasar tidur)
   battery: number | null;
   sequence: number | null; // tujuan ke-n dalam manifest
+  brief: Brief | null; // ringkasan obat tujuan ini (dititipkan di OP); dibuang saat robot berangkat/diam
 }
 
 export const SLEEP_AFTER_MS = 15 * 60_000;
@@ -27,11 +29,15 @@ const PHASES = new Set<RobotState>(["IDLE", "ARRIVED", "PRESENTING", "IN_CALL", 
 const BUSY = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "ARRIVED", "PRESENTING", "IN_CALL", "ROTATING", "WAITING_PICKUP", "STUCK"]);
 
 export function initial(now: number): HmiState {
-  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null };
+  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null };
 }
 
+/** Data obat tidak boleh tersisa di layar saat robot berjalan/diam: dibuang ketika masuk state ini. */
+const DROPS_BRIEF = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "IDLE", "SLEEPING", "LOW_BATTERY"]);
+
 function to(s: HmiState, state: RobotState, now: number, patch: Partial<HmiState> = {}): HmiState {
-  return { ...s, ...patch, state, since: state === s.state ? s.since : now };
+  const changed = state !== s.state;
+  return { ...s, ...patch, state, since: changed ? now : s.since, ...(changed && DROPS_BRIEF.has(state) ? { brief: null } : {}) };
 }
 
 export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
@@ -63,6 +69,11 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
         });
       }
       break;
+    case "BRIEF": {
+      const brief = parseBrief(d);
+      if (brief) next = { ...next, brief, sequence: brief.sequence };
+      break;
+    }
     case "ROBOT_STUCK":
       next = to(next, "STUCK", now, { lastTaskAt: now });
       break;

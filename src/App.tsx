@@ -1,32 +1,48 @@
 import { useEffect, useState } from "react";
-import { Face, type FaceMode } from "./face/Face";
-import { EXPRESSION_NAMES, type Expression } from "./face/expressions";
+import { type FaceMode } from "./face/Face";
 import { Simulator } from "./sim/Simulator";
+import { Stage } from "./Stage";
+import { useHmi } from "./useHmi";
+import { DEFAULT_CONFIG, type LinkConfig } from "./link/robotLink";
+import { EXPRESSION_NAMES, type Expression } from "./face/expressions";
+import { STATE_FRAMES } from "./sim/stateFrames";
+import { SAMPLE_BRIEF } from "./sim/demo";
+import type { RobotState } from "./states/machine";
 
 const params = new URLSearchParams(window.location.search);
 const reducedPref = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 /**
- * `?view=face` = layar kiosk penuh (yang dilihat pasien). Opsi: `&mode=eyes|emoji`,
- * `&expr=<ekspresi>` untuk menahan satu ekspresi (uji visual). Tanpa `view` = simulator.
+ * `?view=face` = layar kiosk penuh (yang dilihat pasien).
+ *   `&mode=eyes|emoji`   mode wajah
+ *   `&expr=<ekspresi>`   tahan satu ekspresi (uji visual)
+ *   `&state=<STATE>`     paksa satu state + BRIEF contoh (QA visual layar, mis. PRESENTING)
+ *   `&link=local&ws=ws://IP:8765&robot=TFRB5&ui=TFUI5`   tersambung ke WS lokal robot (tanpa token)
+ * Tanpa `view` = simulator. Jalur gateway (butuh token) dikonfigurasi dari simulator, bukan URL.
  */
 export function App() {
   const [reduced] = useState(reducedPref);
-  if (params.get("view") === "face") {
-    const mode = (params.get("mode") === "emoji" ? "emoji" : "eyes") as FaceMode;
-    const expr = params.get("expr") as Expression | null;
-    return <Kiosk mode={mode} fixed={expr && EXPRESSION_NAMES.includes(expr) ? expr : null} reduced={reduced} />;
-  }
+  if (params.get("view") === "face") return <Kiosk reduced={reduced} />;
   return <Simulator reducedMotion={reduced} />;
 }
 
-function Kiosk({ mode, fixed, reduced }: { mode: FaceMode; fixed: Expression | null; reduced: boolean }) {
-  // Tampilan kiosk mandiri (M1): tanpa sumber data, hanya wajah. M3 menyambungkan WS lokal robot.
-  const [expr, setExpr] = useState<Expression>(fixed ?? "neutral");
-  useEffect(() => { if (fixed) setExpr(fixed); }, [fixed]);
+function Kiosk({ reduced }: { reduced: boolean }) {
+  const mode: FaceMode = params.get("mode") === "emoji" ? "emoji" : "eyes";
+  const expr = params.get("expr") as Expression | null;
+  const cfg: LinkConfig = params.get("link") === "local"
+    ? { ...DEFAULT_CONFIG, mode: "local", url: params.get("ws") ?? "ws://localhost:8765", robotId: params.get("robot") ?? DEFAULT_CONFIG.robotId, uiId: params.get("ui") ?? DEFAULT_CONFIG.uiId }
+    : { ...DEFAULT_CONFIG, mode: "sim" };
+  const { hmi, connect, send, inject } = useHmi(cfg);
+  const forced = params.get("state") as RobotState | null;
+  useEffect(() => {
+    if (forced && STATE_FRAMES[forced]) { inject({ code: "BRIEF", data: SAMPLE_BRIEF }); inject(STATE_FRAMES[forced]); }
+  }, [forced, inject]);
+  const [started, setStarted] = useState(false);
+  if (!started && cfg.mode === "local") { setStarted(true); queueMicrotask(() => connect(cfg)); }
   return (
     <div className="kiosk">
-      <Face mode={mode} expression={expr} reducedMotion={reduced} />
+      <Stage hmi={hmi} mode={mode} reduced={reduced} override={expr && EXPRESSION_NAMES.includes(expr) ? expr : null}
+        onSend={(code, data) => { send(code, data); }} />
     </div>
   );
 }

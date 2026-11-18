@@ -1,0 +1,68 @@
+/** Ringkasan obat untuk satu tujuan (frame BRIEF; bentuk = items[] kontrak SIMRS, tanpa nama pasien). */
+
+export type MealTiming = "ANYTIME" | "BEFORE_MEAL" | "AFTER_MEAL" | "WITH_MEAL";
+export type Route = "ORAL" | "CHEW" | "DISSOLVE" | "DROPS" | "TOPICAL" | "INHALE" | "INJECTION";
+export type Handling = "NONE" | "COLD_CHAIN" | "CONTROLLED" | "HIGH_ALERT";
+
+export interface Dose {
+  amount: number;
+  unit: string;
+  timesPerDay: number;
+  mealTiming: MealTiming;
+  durationDays: number | null;
+  route: Route;
+  note: string | null;
+}
+
+export interface BriefItem {
+  name: string;
+  quantity: number;
+  unit: string;
+  instructions: string;
+  dose: Dose | null; // null = resep lama: pakai teks `instructions`
+  handling: Handling;
+}
+
+export interface Brief { sequence: number; items: BriefItem[] }
+
+const MEALS = ["ANYTIME", "BEFORE_MEAL", "AFTER_MEAL", "WITH_MEAL"];
+const ROUTES = ["ORAL", "CHEW", "DISSOLVE", "DROPS", "TOPICAL", "INHALE", "INJECTION"];
+const HANDLING = ["NONE", "COLD_CHAIN", "CONTROLLED", "HIGH_ALERT"];
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+function parseDose(d: unknown): Dose | null {
+  if (!d || typeof d !== "object") return null;
+  const o = d as Record<string, unknown>;
+  if (!isNum(o.amount) || o.amount <= 0 || !isNum(o.timesPerDay) || o.timesPerDay < 1 || typeof o.unit !== "string") return null;
+  return {
+    amount: o.amount,
+    unit: o.unit,
+    timesPerDay: Math.min(6, Math.round(o.timesPerDay)),
+    mealTiming: (MEALS.includes(o.mealTiming as string) ? o.mealTiming : "ANYTIME") as MealTiming,
+    durationDays: isNum(o.durationDays) && o.durationDays > 0 ? Math.round(o.durationDays) : null,
+    route: (ROUTES.includes(o.route as string) ? o.route : "ORAL") as Route,
+    note: typeof o.note === "string" && o.note.trim() ? o.note.trim() : null,
+  };
+}
+
+/** Validasi longgar frame BRIEF; item rusak dibuang, tanpa item valid = null. */
+export function parseBrief(data: unknown): Brief | null {
+  if (!data || typeof data !== "object") return null;
+  const d = data as Record<string, unknown>;
+  if (!Array.isArray(d.items)) return null;
+  const items: BriefItem[] = [];
+  for (const raw of d.items) {
+    if (!raw || typeof raw !== "object") continue;
+    const o = raw as Record<string, unknown>;
+    if (typeof o.name !== "string" || !o.name.trim()) continue;
+    items.push({
+      name: o.name.trim(),
+      quantity: isNum(o.quantity) ? o.quantity : 0,
+      unit: typeof o.unit === "string" ? o.unit : "",
+      instructions: typeof o.instructions === "string" ? o.instructions : "",
+      dose: parseDose(o.dose),
+      handling: (HANDLING.includes(o.handling as string) ? o.handling : "NONE") as Handling,
+    });
+  }
+  return items.length ? { sequence: isNum(d.sequence) ? d.sequence : 1, items } : null;
+}
