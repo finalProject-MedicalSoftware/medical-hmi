@@ -33,6 +33,10 @@ describe("mesin status HMI", () => {
     expect(run([{ code: "PHASE", data: { phase: "NOT_COLLECTED" } }]).state).toBe("NOT_COLLECTED");
   });
 
+  it("PHASE IDLE (sampai home base) mengembalikan ke diam dari berjalan", () => {
+    expect(run([opAck, { code: "POSITION", data: {} }, { code: "PHASE", data: { phase: "IDLE" } }]).state).toBe("IDLE");
+  });
+
   it("READY mengembalikan ke IDLE bila tidak sedang bertugas", () => {
     expect(run([{ code: "ERROR", data: {} }, { code: "READY", data: { ready: true } }]).state).toBe("IDLE");
     expect(run([opAck, { code: "READY", data: {} }]).state).toBe("TASK_RECEIVED");

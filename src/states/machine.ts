@@ -23,7 +23,7 @@ export const LOW_BATTERY_PCT = 20;
 /** Lama minimal wajah senang/sedih sebelum berganti "berjalan" lagi. */
 const RESULT_HOLD_MS = 5_000;
 
-const PHASES = new Set<RobotState>(["ARRIVED", "PRESENTING", "IN_CALL", "ROTATING", "WAITING_PICKUP", "COLLECTED", "NOT_COLLECTED"]);
+const PHASES = new Set<RobotState>(["IDLE", "ARRIVED", "PRESENTING", "IN_CALL", "ROTATING", "WAITING_PICKUP", "COLLECTED", "NOT_COLLECTED"]);
 const BUSY = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "ARRIVED", "PRESENTING", "IN_CALL", "ROTATING", "WAITING_PICKUP", "STUCK"]);
 
 export function initial(now: number): HmiState {
