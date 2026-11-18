@@ -68,3 +68,8 @@ Layar koridor = wajah saja; data obat baru muncul saat robot `ARRIVED`/`PRESENTI
 - **Layar penuh**: default = wajah saja. **Klik dua kali** (ketuk dua kali) layar membuka pengaturan; `?layout=sidebar` memakai tata letak simulator lama. Mode wajah dan sambungan lokal tersimpan, sambung otomatis.
 - **Panggilan video** (`src/call/`): sinyal `CALL_REQUEST/ACCEPT/DECLINE/SIGNAL/END` lewat gateway; dokter = pengirim offer, HMI menjawab; pasien bisa memulai ("Panggil dokter", dokter menerima di web, offer dibuat setelah `CALL_ACCEPT`). Uji tanpa dokter nyata: tombol "Dokter tiruan menelepon" (loopback). Butuh HTTPS atau localhost. `iceServers` dari pengaturan (JSON), tanpa hardcode.
 - Belum: M4 kamera (MediaPipe), M6 mode friendly/realistic, M7 APK.
+
+## Revisi 2 (2026-11-19)
+- **Wajah "Lensa"** (default, desain sendiri, `src/face/LensFace.tsx` + `lensModel.ts`): mata lensa squircle, pupil gelap + kilau terpisah (tidak menyatu dengan mata), ekspresi dari kelopak (bukan alis), iris berubah warna (cyan/merah/biru/pink), mulut mungil. Mode "Klasik" (mata pil) tetap ada dengan warna mata digelapkan.
+- **Menu klik dua kali** layar penuh: rail Status / Sambungan / Wajah / Panggilan / Simulasi.
+- Baterai rendah kini berlaku juga dari state ERROR/SLEEPING; tombol "Baterai rendah"/"Galat" di simulator mereset ke IDLE dulu.

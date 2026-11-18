@@ -27,7 +27,7 @@ export function App() {
 }
 
 function Kiosk({ reduced }: { reduced: boolean }) {
-  const mode: FaceMode = params.get("mode") === "emoji" ? "emoji" : "eyes";
+  const mode: FaceMode = params.get("mode") === "emoji" ? "emoji" : params.get("mode") === "eyes" ? "eyes" : "lens";
   const expr = params.get("expr") as Expression | null;
   const cfg: LinkConfig = params.get("link") === "local"
     ? { ...DEFAULT_CONFIG, mode: "local", url: params.get("ws") ?? "ws://localhost:8765", robotId: params.get("robot") ?? DEFAULT_CONFIG.robotId, uiId: params.get("ui") ?? DEFAULT_CONFIG.uiId }

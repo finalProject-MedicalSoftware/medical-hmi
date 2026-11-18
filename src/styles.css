@@ -76,3 +76,18 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 .kioskWrap .drawer { background: #0a0f15f2; }
 .kioskWrap .stage { aspect-ratio: auto; border: 0; border-radius: 0; width: auto; height: auto; }
 .kioskWrap .stage { top: 0; left: 0; width: 100%; height: 100%; }
+
+/* Menu pengaturan layar penuh (klik dua kali) */
+.menu { position: absolute; inset: 0; z-index: 40; display: grid; grid-template-columns: 190px minmax(0, 1fr); background: radial-gradient(1200px 600px at 100% 0%, #0f2a36 0%, #080c11 60%); color: #e8edf3; }
+.menuRail { display: flex; flex-direction: column; gap: 8px; padding: 18px 12px; border-right: 1px solid #1c2a36; background: #0a1118cc; }
+.menuLogo { font-weight: 800; letter-spacing: .3em; color: #7BDDEA; padding: 4px 10px 14px; }
+.menuTab { display: flex; align-items: center; gap: 10px; text-align: left; font-size: 16px; padding: 12px 14px; border-radius: 14px; border: 1px solid transparent; background: transparent; color: #aab8c6; }
+.menuTab span { width: 22px; text-align: center; color: #7BDDEA; }
+.menuTab[aria-current="true"] { background: linear-gradient(135deg, #12414f, #0d2733); border-color: #22d3ee55; color: #fff; }
+.menuClose { margin-top: auto; padding: 12px; border-radius: 14px; background: #1b2733; color: #e8edf3; border: 1px solid #2a3b4a; }
+.menuBody { display: flex; flex-direction: column; min-height: 0; padding: 18px 22px; gap: 12px; }
+.menuHead { display: flex; align-items: center; justify-content: space-between; }
+.menuHead h1 { margin: 0; font-size: 26px; font-weight: 700; }
+.menuBody .panel { flex: 1; min-height: 0; overflow-y: auto; padding-right: 8px; display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-content: start; gap: 14px; }
+.menuBody .panel .card[hidden] { display: none; }
+@media (max-width: 640px) { .menu { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } .menuRail { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid #1c2a36; } .menuLogo, .menuClose { display: none; } }

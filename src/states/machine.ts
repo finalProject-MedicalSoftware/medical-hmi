@@ -89,7 +89,7 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
 
   // Baterai hanya mengubah wajah saat robot tidak bertugas.
   if (next.battery !== null) {
-    if (next.state === "IDLE" && next.battery < LOW_BATTERY_PCT) next = to(next, "LOW_BATTERY", now);
+    if ((next.state === "IDLE" || next.state === "SLEEPING" || next.state === "ERROR") && next.battery < LOW_BATTERY_PCT) next = to(next, "LOW_BATTERY", now);
     else if (next.state === "LOW_BATTERY" && next.battery >= LOW_BATTERY_PCT) next = to(next, "IDLE", now);
   }
   return next;

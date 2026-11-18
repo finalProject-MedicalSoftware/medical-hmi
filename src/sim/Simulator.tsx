@@ -10,15 +10,23 @@ import { useCall, loadCallSettings, saveCallSettings, type CallSettings } from "
 import { DEMO_STEPS, SAMPLE_BRIEF } from "./demo";
 import { STATE_FRAMES } from "./stateFrames";
 
+type MenuTab = "status" | "link" | "face" | "call" | "sim";
+const MENU_TABS: { id: MenuTab; label: string; icon: string }[] = [
+  { id: "status", label: "Status", icon: "◉" }, { id: "link", label: "Sambungan", icon: "⌁" }, { id: "face", label: "Wajah", icon: "☺" },
+  { id: "call", label: "Panggilan", icon: "☎" }, { id: "sim", label: "Simulasi", icon: "▶" },
+];
+
 interface LogLine { at: string; text: string }
 
 const STATUS_LABEL = { off: "Tidak tersambung", connecting: "Menyambung…", open: "Tersambung", closed: "Terputus (mencoba lagi)", error: "Galat" } as const;
 
 export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
   const sidebar = new URLSearchParams(window.location.search).get("layout") === "sidebar";
-  const [mode, setModeState] = useState<FaceMode>(() => { try { return localStorage.getItem("nevo-hmi-face") === "emoji" ? "emoji" : "eyes"; } catch { return "eyes"; } });
+  const [mode, setModeState] = useState<FaceMode>(() => { try { const v = localStorage.getItem("nevo-hmi-face"); return v === "emoji" || v === "eyes" ? v : "lens"; } catch { return "lens"; } });
   const setMode = (m: FaceMode) => { setModeState(m); try { localStorage.setItem("nevo-hmi-face", m); } catch { /* abaikan */ } };
   const [open, setOpen] = useState(sidebar);
+  const [tab, setTab] = useState<MenuTab>("status");
+  const show = (t: MenuTab) => sidebar || tab === t;
   const { hmi, cfg, setCfg, status, detail, inject, subscribe, connect, disconnect, send } = useHmi();
   // sambung otomatis ke konfigurasi tersimpan (token gateway tidak tersimpan, jadi hanya mode lokal)
   useEffect(() => { if (cfg.mode === "local") connect(cfg); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
@@ -91,13 +99,10 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
     <div className={sidebar ? "sim" : "kioskWrap"}>
       {stageEl}
 
-      {open && !sidebar && (
-        <div className="drawer" onDoubleClick={(e) => e.stopPropagation()}>
-          <div className="drawerHead"><span>Pengaturan (klik dua kali layar untuk menutup)</span><button onClick={() => setOpen(false)}>Tutup</button></div>
-        </div>
-      )}
-      <div className={open || sidebar ? "panel" : "panel hidden"} style={open && !sidebar ? { position: "absolute", top: 44, right: 0, bottom: 0, width: "min(430px,100%)", zIndex: 41, overflowY: "auto", padding: "0 14px 14px", background: "transparent", pointerEvents: "auto" } : undefined}>
-        <div className="card">
+      {(sidebar || open) && (() => {
+        const panelEl = (
+          <div className="panel">
+        <div className="card" hidden={!show("status")}>
           <h2>State robot</h2>
           <div className="state" aria-live="polite">{STATE_LABELS[hmi.state]}</div>
           <div className="muted">Ekspresi: {EMOJI[expression]} · tujuan ke-{hmi.sequence ?? "-"} · baterai {hmi.battery ?? "?"}% · obat: {hmi.brief ? `${hmi.brief.items.length} item` : "-"}</div>
@@ -107,7 +112,7 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
           <p className="muted" style={{ marginBottom: 0 }}>{gazeFromPointer ? "Mata mengikuti pointer. " : "Gerakkan pointer di atas layar: mata mengikuti."}</p>
         </div>
 
-        <div className="card">
+        <div className="card" hidden={!show("link")}>
           <h2>Sambungan robot</h2>
           <div className="row" style={{ marginBottom: 8 }}>
             {([["sim", "Simulasi"], ["local", "WS lokal robot"], ["gateway", "Gateway (SI UI)"]] as [LinkMode, string][]).map(([m, l]) => (
@@ -130,14 +135,14 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
           )}
         </div>
 
-        <div className="card">
+        <div className="card" hidden={!show("face")}>
           <h2>Mode wajah</h2>
           <div className="row">
             {FACE_MODES.map((m) => (<button key={m.id} aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>{m.label}</button>))}
           </div>
         </div>
 
-        <div className="card">
+        <div className="card" hidden={!show("sim")}>
           <h2>Demo pengantaran</h2>
           <div className="row">
             <button className="primary" onClick={runDemo} disabled={demoRunning}>{demoRunning ? "Berjalan…" : "Jalankan demo"}</button>
@@ -152,24 +157,24 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
           </div>
         </div>
 
-        <div className="card">
+        <div className="card" hidden={!show("sim")}>
           <h2>Paksa state (frame robot)</h2>
           <div className="row">
             {(Object.keys(STATE_FRAMES) as RobotState[]).map((s) => (
-              <button key={s} onClick={() => push(STATE_FRAMES[s], `${STATE_LABELS[s]}  ${JSON.stringify(STATE_FRAMES[s])}`)}>{STATE_LABELS[s]}</button>
+              <button key={s} onClick={() => { if (s === "LOW_BATTERY" || s === "ERROR") push(STATE_FRAMES.IDLE, "PHASE IDLE (reset)"); push(STATE_FRAMES[s], `${STATE_LABELS[s]}  ${JSON.stringify(STATE_FRAMES[s])}`); }}>{STATE_LABELS[s]}</button>
             ))}
           </div>
           <p className="muted">PRESENTING muncul otomatis setelah Tiba (tekan "Kirim BRIEF contoh" dulu agar ada obat).</p>
         </div>
 
-        <div className="card">
+        <div className="card" hidden={!show("face")}>
           <h2>Semua ekspresi</h2>
           <div className="row">
             {EXPRESSION_NAMES.map((n) => (<button key={n} aria-pressed={override === n} onClick={() => setOverride(override === n ? null : n)}>{EMOJI[n]}</button>))}
           </div>
         </div>
 
-        <div className="card">
+        <div className="card" hidden={!show("call")}>
           <h2>Panggilan video</h2>
           <div className="row">
             <button onClick={() => void call.simulateIncoming()} disabled={call.call.phase !== "idle"}>Dokter tiruan menelepon (uji kamera/mic)</button>
@@ -183,13 +188,32 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
           <p className="muted">Butuh HTTPS atau localhost. Kosong ([]) = hanya jaringan lokal. Frame: CALL_REQUEST/ACCEPT/DECLINE/SIGNAL/END.</p>
         </div>
 
-        <div className="card">
+        <div className="card" hidden={!show("status")}>
           <h2>Log frame</h2>
           <div className="log" aria-label="Log frame">
             {log.length === 0 ? <div>Belum ada frame.</div> : log.map((l, i) => <div key={i}>{l.at}  {l.text}</div>)}
           </div>
         </div>
-      </div>
+          </div>
+        );
+        if (sidebar) return panelEl;
+        return (
+          <div className="menu" role="dialog" aria-label="Menu pengaturan" onDoubleClick={(e) => e.stopPropagation()}>
+            <nav className="menuRail" aria-label="Bagian menu">
+              <div className="menuLogo">NEVO</div>
+              {MENU_TABS.map((t) => (
+                <button key={t.id} className="menuTab" aria-current={tab === t.id} onClick={() => setTab(t.id)}><span aria-hidden="true">{t.icon}</span>{t.label}</button>
+              ))}
+              <button className="menuClose" onClick={() => setOpen(false)}>Tutup</button>
+            </nav>
+            <section className="menuBody">
+              <header className="menuHead"><h1>{MENU_TABS.find((t) => t.id === tab)?.label}</h1><span className="pill">{STATE_LABELS[hmi.state]}</span></header>
+              {panelEl}
+              <footer className="muted">Klik dua kali layar untuk menutup menu.</footer>
+            </section>
+          </div>
+        );
+      })()}
     </div>
   );
 }

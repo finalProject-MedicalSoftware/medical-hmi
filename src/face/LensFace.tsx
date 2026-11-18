@@ -1,0 +1,90 @@
+import { motion, AnimatePresence, type Transition } from "framer-motion";
+import { EMOJI, type Expression } from "./expressions";
+import { LENS, TINTS, eyePolygon, heartAt, type LensMouth } from "./lensModel";
+import { Accents } from "./EyesFace";
+import { COLORS } from "./palette";
+
+interface Props { expression: Expression; gaze?: { x: number; y: number }; blink?: boolean; reducedMotion?: boolean }
+
+const CX = 120, CY = 78;
+
+const MOUTH: Record<LensMouth, { d: string; fill?: boolean }> = {
+  none: { d: "" },
+  tiny: { d: "M 111 132 Q 120 138 129 132" },
+  smile: { d: "M 104 130 Q 120 144 136 130" },
+  grin: { d: "M 102 128 Q 120 150 138 128 Q 120 134 102 128 Z", fill: true },
+  flat: { d: "M 108 134 L 132 134" },
+  frown: { d: "M 106 138 Q 120 126 134 138" },
+  o: { d: "M 114 132 a 6 7 0 1 0 12 0 a 6 7 0 1 0 -12 0", fill: true },
+  wave: { d: "M 104 134 q 8 -8 16 0 t 16 0" },
+};
+
+/** Mode `lens` (default): mata lensa kaca + kelopak ekspresif + iris berwarna + mulut mungil. */
+export function LensFace({ expression, gaze = { x: 0, y: 0 }, blink = false, reducedMotion = false }: Props) {
+  const p = LENS[expression];
+  const t = TINTS[p.tint];
+  const spring: Transition = reducedMotion ? { duration: 0.12 } : { type: "spring", stiffness: 210, damping: 22, mass: 0.8 };
+  const quick: Transition = { duration: 0.07, ease: "easeOut" };
+  const sweep = expression === "turning" && !reducedMotion;
+  const gx = sweep ? 0 : gaze.x, gy = sweep ? 0 : gaze.y;
+  const stop = { transition: "stop-color .45s" } as const;
+
+  return (
+    <svg viewBox="0 0 240 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label={EMOJI[expression]}
+      data-mode="lens" data-expression={expression} style={{ width: "100%", height: "100%", display: "block" }}>
+      <defs>
+        <radialGradient id="lens-body" cx="50%" cy="38%" r="75%">
+          <stop offset="0%" stopColor={t.mid} style={stop} />
+          <stop offset="100%" stopColor={t.edge} style={stop} />
+        </radialGradient>
+        <filter id="lens-glow" x="-40%" y="-40%" width="180%" height="180%">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs>
+      <rect width={240} height={160} fill={COLORS.screen} />
+
+      <motion.g animate={reducedMotion ? {} : { y: [0, -1.8, 0] }} transition={{ duration: 3.8, repeat: Infinity, ease: "easeInOut" }}>
+        <motion.g {...(sweep ? { animate: { x: [-6, 6, -6] }, transition: { duration: 2.6, repeat: Infinity, ease: "easeInOut" } } : {})}>
+          {([-1, 1] as const).map((side) => {
+            const cx = CX + side * (p.gap / 2), cy = CY + p.dy;
+            const h = p.h * (side === 1 ? p.hR : 1);
+            const cov = blink ? 1 : p.cov;
+            const d = eyePolygon(cx, cy, p.w, h, side, cov, p.tilt, p.low);
+            const px = cx + gx * p.w * 0.16, py = cy + gy * h * 0.14 + 2 - p.low * h * 0.3;
+            const pr = p.w * 0.24 * p.pupil;
+            const id = `lens-clip-${side}`;
+            return (
+              <g key={side} filter="url(#lens-glow)">
+                <clipPath id={id}><motion.path initial={false} animate={{ d }} transition={blink ? quick : spring} /></clipPath>
+                <motion.path data-part="eye" initial={false} animate={{ d }} transition={blink ? quick : spring} fill="url(#lens-body)" />
+                <g clipPath={`url(#${id})`}>
+                  {p.low >= 0.5 ? null : p.heart ? (
+                    <path d={heartAt(px, py - 2, pr * 1.15)} fill="#5A0F33" style={{ transition: "d .3s" }} />
+                  ) : (
+                    <>
+                      <circle cx={px} cy={py} r={pr + 2.2} fill="none" stroke={t.ring} strokeWidth={1.6} opacity={0.55} />
+                      <circle cx={px} cy={py} r={pr} fill="#06202A" />
+                    </>
+                  )}
+                  {p.low < 0.5 && <><circle cx={px - pr * 0.38} cy={py - pr * 0.42} r={Math.max(2.4, pr * 0.3)} fill="#fff" />
+                  <circle cx={px + pr * 0.42} cy={py + pr * 0.45} r={Math.max(1.2, pr * 0.14)} fill="#fff" opacity={0.7} /></>}
+                </g>
+                <motion.path initial={false} animate={{ opacity: p.lash ? 1 : 0 }} transition={quick}
+                  d={`M ${cx - p.w / 2} ${cy} Q ${cx} ${cy + 13} ${cx + p.w / 2} ${cy}`} fill="none" stroke={t.mid} strokeWidth={5} strokeLinecap="round" />
+              </g>
+            );
+          })}
+        </motion.g>
+        <AnimatePresence mode="wait">
+          {p.mouth !== "none" && (
+            <motion.path key={p.mouth} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} d={MOUTH[p.mouth].d}
+              fill={MOUTH[p.mouth].fill ? t.edge : "none"} stroke={t.mid} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" />
+          )}
+        </AnimatePresence>
+      </motion.g>
+
+      <Accents key={expression + String(reducedMotion)} accent={p.accent} reduced={reducedMotion} />
+    </svg>
+  );
+}

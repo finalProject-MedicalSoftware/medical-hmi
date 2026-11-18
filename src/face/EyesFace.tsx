@@ -65,7 +65,7 @@ const MOUTH: Record<Mouth, string> = {
   frown: "M 106 136 Q 120 124 134 136",
 };
 
-function Accents({ accent, reduced }: { accent: Accent; reduced: boolean }) {
+export function Accents({ accent, reduced }: { accent: Accent; reduced: boolean }) {
   const fade = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } };
   const loop = (a: TargetAndTransition, d = 2.4, extra: Transition = {}): { animate: TargetAndTransition; transition: Transition } =>
     reduced ? { animate: {}, transition: {} } : { animate: a, transition: { duration: d, repeat: Infinity, ease: "easeInOut", ...extra } };
@@ -144,7 +144,7 @@ export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
               <g key={side}>
                 <motion.path data-part="eye" initial={false} animate={{ d: pillPath(cx, cy, p, side, h), opacity: p.kind === "pill" ? 1 : 0 }} transition={blink ? quick : spring} fill={COLORS.eye} />
                 {p.kind === "pill" && !blink && !p.closed && (
-                  <ellipse cx={cx - p.w * 0.17 + gaze.x * 1.5} cy={cy - h / 2 + 9 + gaze.y} rx={3} ry={5} fill="#fff" opacity={0.55} />
+                  <ellipse cx={cx - p.w * 0.17 + gaze.x * 1.5} cy={cy - h / 2 + 9 + gaze.y} rx={3} ry={5} fill="#fff" opacity={0.95} />
                 )}
                 <motion.path initial={false} animate={{ opacity: p.kind === "arc" ? 1 : 0 }} transition={quick} d={arcPath(cx, cy, p.w)} fill="none" stroke={COLORS.eye} strokeWidth={10} strokeLinecap="round" />
                 <motion.path initial={false} animate={{ opacity: p.kind === "heart" ? 1 : 0 }} transition={quick} d={heartPath(cx, cy)} fill={COLORS.red} stroke={COLORS.red} strokeWidth={5} strokeLinejoin="round" />

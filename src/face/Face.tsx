@@ -1,11 +1,13 @@
 import { EyesFace } from "./EyesFace";
+import { LensFace } from "./LensFace";
 import { EmojiFace } from "./EmojiFace";
 import { useIdleLife } from "./useIdleLife";
 import type { Expression } from "./expressions";
 
-export type FaceMode = "eyes" | "emoji";
+export type FaceMode = "lens" | "eyes" | "emoji";
 export const FACE_MODES: { id: FaceMode; label: string }[] = [
-  { id: "eyes", label: "Mata (default)" },
+  { id: "lens", label: "Lensa (default)" },
+  { id: "eyes", label: "Klasik" },
   { id: "emoji", label: "Emoji" },
 ];
 
@@ -23,5 +25,5 @@ export function Face({ mode, expression, gaze, reducedMotion = false }: FaceProp
   const idle = useIdleLife(alive);
   const g = gaze ?? idle.gaze;
   const props = { expression, gaze: g, blink: idle.blink, reducedMotion };
-  return mode === "emoji" ? <EmojiFace {...props} /> : <EyesFace {...props} />;
+  return mode === "emoji" ? <EmojiFace {...props} /> : mode === "eyes" ? <EyesFace {...props} /> : <LensFace {...props} />;
 }

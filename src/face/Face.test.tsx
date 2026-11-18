@@ -17,7 +17,7 @@ describe("Face (pemilih mode)", () => {
     expect(container.querySelector("svg")!.getAttribute("data-mode")).toBe("eyes");
   });
   it("semua ekspresi dapat dirender di kedua mode tanpa galat", () => {
-    for (const mode of ["eyes", "emoji"] as const) {
+    for (const mode of ["lens", "eyes", "emoji"] as const) {
       for (const n of EXPRESSION_NAMES) {
         const { container, unmount } = render(<Face mode={mode} expression={n} />);
         expect(container.querySelector("svg")!.getAttribute("data-expression")).toBe(n);
