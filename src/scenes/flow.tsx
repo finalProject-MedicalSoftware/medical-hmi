@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import { C, Head, Pill, SceneSvg, loop, type SceneProps } from "./kit";
+import { IsoRobotScene } from "./iso/IsoRobotScene";
 
 /** Adegan alur di tujuan: perawat memberi obat, robot berputar, ambil obat, terima kasih, tidak diambil, telepon. */
 
@@ -24,37 +25,14 @@ export function GiveScene({ reduced }: SceneProps) {
   );
 }
 
-/** Tampak atas: robot berputar 180°; tray (belakang) berpindah menghadap pasien. */
+/** 3D isometrik: kamera mengorbit 180° sehingga tempat obat (belakang robot) berputar menghadap pasien. */
 export function RotateScene({ reduced }: SceneProps) {
-  return (
-    <SceneSvg label="Robot berputar agar tempat obat menghadap Anda">
-      <circle cx={200} cy={150} r={118} fill="none" stroke={C.metal} strokeWidth={3} strokeDasharray="4 10" opacity={0.5} />
-      <motion.g style={{ transformOrigin: "200px 150px" }} {...loop(reduced, { rotate: [0, 180, 180, 0] }, 5.2, { times: [0, 0.4, 0.75, 1] })}>
-        <circle cx={200} cy={150} r={62} fill={C.white} />
-        <path d="M200 70 L232 120 H168 Z" fill={C.red} />
-        <rect x={168} y={188} width={64} height={30} rx={8} fill={C.cyan} />
-        <rect x={176} y={194} width={48} height={18} rx={5} fill={C.panel} />
-      </motion.g>
-      <circle cx={200} cy={270} r={0} />
-      <g transform="translate(200 285)"><path d="M-24 0 h48 m-12 -10 l12 10 -12 10" fill="none" stroke={C.amber} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" /></g>
-    </SceneSvg>
-  );
+  return <IsoRobotScene mode="rotate" reduced={reduced} />;
 }
 
-/** Tampak belakang: tangan mengambil obat dari tempat obat. Cincin hitung mundur ada di layar (bukan di adegan). */
+/** 3D isometrik: tangan masuk dari belakang robot, meraih obat dari tray, lalu menariknya keluar. */
 export function PickupScene({ reduced }: SceneProps) {
-  return (
-    <SceneSvg label="Ambil obat Anda dari tempat obat">
-      <rect x={90} y={50} width={200} height={210} rx={34} fill={C.white} />
-      <rect x={120} y={150} width={140} height={70} rx={14} fill={C.panel} />
-      <motion.g {...loop(reduced, { opacity: [1, 1, 0, 0, 1] }, 4, { times: [0, 0.45, 0.5, 0.95, 1] })}><Pill x={190} y={188} scale={0.8} /></motion.g>
-      <motion.g {...loop(reduced, { x: [140, 0, 0, 140], y: [-10, 0, 0, -10] }, 4, { times: [0, 0.35, 0.6, 1] })}>
-        <rect x={250} y={170} width={90} height={34} rx={17} fill={C.skin} />
-        <circle cx={248} cy={187} r={20} fill={C.skin} />
-      </motion.g>
-      <motion.path d="M190 120 v-40 m-14 14 l14 -14 14 14" fill="none" stroke={C.amber} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" {...loop(reduced, { y: [0, -8, 0] }, 1.2)} />
-    </SceneSvg>
-  );
+  return <IsoRobotScene mode="pickup" reduced={reduced} />;
 }
 
 export function ThanksScene({ reduced }: SceneProps) {

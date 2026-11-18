@@ -59,3 +59,12 @@ Layar koridor = wajah saja; data obat baru muncul saat robot `ARRIVED`/`PRESENTI
 
 ## Frame yang dimengerti (M1)
 `ACK{command_id:"OP",status:"ENQUEUED"}`, `POSITION`, `GOAL_COMPLETE{sequence}`, `PHASE{phase}` (`IDLE|ARRIVED|PRESENTING|IN_CALL|ROTATING|WAITING_PICKUP|COLLECTED|NOT_COLLECTED`), `ROBOT_STUCK`, `ERROR`, `READY`, baterai di `data.battery`. `PHASE` dan `BRIEF` adalah permintaan baru untuk dev robotik (lihat `docs/untuk-dev-robotik/GERAK-PUTAR-DAN-SERAH-TERIMA.md`).
+
+## Revisi 2026-11-19 (M1–M5 sisi HMI)
+
+- **Bug sisa ekspresi** (air mata/tanda marah menempel) diperbaiki: aksen tidak lagi memakai `AnimatePresence`.
+- **Mode berputar**: tanda sinyal chevron merah di sisi layar + mata menoleh kiri-kanan (bukan busur di bawah mata).
+- **Adegan 3D isometrik** (`src/scenes/iso/`, kit skill `anatomy`): `RotateScene` = kamera mengorbit 180° (tray di belakang robot berputar ke pasien); `PickupScene` = tangan masuk dari belakang, meraih dan menarik obat.
+- **Layar penuh**: default = wajah saja. **Klik dua kali** (ketuk dua kali) layar membuka pengaturan; `?layout=sidebar` memakai tata letak simulator lama. Mode wajah dan sambungan lokal tersimpan, sambung otomatis.
+- **Panggilan video** (`src/call/`): sinyal `CALL_REQUEST/ACCEPT/DECLINE/SIGNAL/END` lewat gateway; dokter = pengirim offer, HMI menjawab; pasien bisa memulai ("Panggil dokter", dokter menerima di web, offer dibuat setelah `CALL_ACCEPT`). Uji tanpa dokter nyata: tombol "Dokter tiruan menelepon" (loopback). Butuh HTTPS atau localhost. `iceServers` dari pengaturan (JSON), tanpa hardcode.
+- Belum: M4 kamera (MediaPipe), M6 mode friendly/realistic, M7 APK.

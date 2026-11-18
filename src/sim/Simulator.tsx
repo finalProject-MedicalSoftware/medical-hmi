@@ -5,6 +5,8 @@ import { expressionFor, shouldShowPatientData, STATE_LABELS, type RobotState } f
 import { Stage } from "../Stage";
 import { useHmi } from "../useHmi";
 import type { LinkMode } from "../link/robotLink";
+import { CallOverlay } from "../call/CallOverlay";
+import { useCall, loadCallSettings, saveCallSettings, type CallSettings } from "../call/useCall";
 import { DEMO_STEPS, SAMPLE_BRIEF } from "./demo";
 import { STATE_FRAMES } from "./stateFrames";
 
@@ -13,8 +15,15 @@ interface LogLine { at: string; text: string }
 const STATUS_LABEL = { off: "Tidak tersambung", connecting: "Menyambung…", open: "Tersambung", closed: "Terputus (mencoba lagi)", error: "Galat" } as const;
 
 export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
-  const [mode, setMode] = useState<FaceMode>("eyes");
-  const { hmi, cfg, setCfg, status, detail, inject, connect, disconnect, send } = useHmi();
+  const sidebar = new URLSearchParams(window.location.search).get("layout") === "sidebar";
+  const [mode, setModeState] = useState<FaceMode>(() => { try { return localStorage.getItem("nevo-hmi-face") === "emoji" ? "emoji" : "eyes"; } catch { return "eyes"; } });
+  const setMode = (m: FaceMode) => { setModeState(m); try { localStorage.setItem("nevo-hmi-face", m); } catch { /* abaikan */ } };
+  const [open, setOpen] = useState(sidebar);
+  const { hmi, cfg, setCfg, status, detail, inject, subscribe, connect, disconnect, send } = useHmi();
+  // sambung otomatis ke konfigurasi tersimpan (token gateway tidak tersimpan, jadi hanya mode lokal)
+  useEffect(() => { if (cfg.mode === "local") connect(cfg); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  const [callSettings, setCallSettingsState] = useState<CallSettings>(loadCallSettings);
+  const setCallSettings = (c: CallSettings) => { setCallSettingsState(c); saveCallSettings(c); };
   const [override, setOverride] = useState<Expression | null>(null);
   const [gaze, setGaze] = useState<{ x: number; y: number } | undefined>(undefined);
   const [log, setLog] = useState<LogLine[]>([]);
@@ -26,6 +35,7 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
   const note = useCallback((text: string) => setLog((l) => [{ at: new Date().toLocaleTimeString("id-ID"), text }, ...l].slice(0, 60)), []);
   const push = useCallback((frame: unknown, text: string) => { inject(frame); setOverride(null); note(`← ${text}`); }, [inject, note]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const call = useCall({ send: (c, d = {}) => send(c, d), inject, subscribe, settings: callSettings, note });
 
   /** Robot simulasi: bereaksi terhadap frame dari HMI (jika tidak ada robot sungguhan). */
   const simulateRobot = useCallback((code: string) => {
@@ -68,13 +78,25 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
     </label>
   );
 
-  return (
-    <div className="sim">
-      <div className="stage" onPointerMove={onPointer} onPointerLeave={() => setGaze(undefined)}>
-        <Stage hmi={hmi} mode={mode} gaze={gaze} reduced={reducedMotion} override={override} onSend={onSend} />
-      </div>
+  const canCall = hmi.state === "ARRIVED" || hmi.state === "PRESENTING" || hmi.state === "WAITING_PICKUP";
+  const stageEl = (
+    <div className="stage" onPointerMove={onPointer} onPointerLeave={() => setGaze(undefined)} onDoubleClick={() => setOpen((o) => !o)}>
+      <Stage hmi={hmi} mode={mode} gaze={gaze} reduced={reducedMotion} override={override} onSend={onSend} />
+      {canCall && call.call.phase === "idle" && <button className="callFab" onClick={(e) => { e.stopPropagation(); void call.start(); }} onDoubleClick={(e) => e.stopPropagation()}>📞 Panggil dokter</button>}
+      <CallOverlay call={call.call} local={call.local} remote={call.remote} error={call.error} onAccept={call.accept} onDecline={call.decline} onHangup={call.hangup} />
+    </div>
+  );
 
-      <div className="panel">
+  return (
+    <div className={sidebar ? "sim" : "kioskWrap"}>
+      {stageEl}
+
+      {open && !sidebar && (
+        <div className="drawer" onDoubleClick={(e) => e.stopPropagation()}>
+          <div className="drawerHead"><span>Pengaturan (klik dua kali layar untuk menutup)</span><button onClick={() => setOpen(false)}>Tutup</button></div>
+        </div>
+      )}
+      <div className={open || sidebar ? "panel" : "panel hidden"} style={open && !sidebar ? { position: "absolute", top: 44, right: 0, bottom: 0, width: "min(430px,100%)", zIndex: 41, overflowY: "auto", padding: "0 14px 14px", background: "transparent", pointerEvents: "auto" } : undefined}>
         <div className="card">
           <h2>State robot</h2>
           <div className="state" aria-live="polite">{STATE_LABELS[hmi.state]}</div>
@@ -145,6 +167,20 @@ export function Simulator({ reducedMotion }: { reducedMotion: boolean }) {
           <div className="row">
             {EXPRESSION_NAMES.map((n) => (<button key={n} aria-pressed={override === n} onClick={() => setOverride(override === n ? null : n)}>{EMOJI[n]}</button>))}
           </div>
+        </div>
+
+        <div className="card">
+          <h2>Panggilan video</h2>
+          <div className="row">
+            <button onClick={() => void call.simulateIncoming()} disabled={call.call.phase !== "idle"}>Dokter tiruan menelepon (uji kamera/mic)</button>
+            <button onClick={() => void call.start()} disabled={call.call.phase !== "idle"}>Panggil dokter</button>
+          </div>
+          <label className="range" style={{ gridTemplateColumns: "auto 1fr" }}><input type="checkbox" checked={callSettings.autoAnswer} onChange={(e) => setCallSettings({ ...callSettings, autoAnswer: e.target.checked })} />Jawab otomatis panggilan dokter</label>
+          <label className="range" style={{ gridTemplateColumns: "78px 1fr" }}>ICE (JSON)
+            <input value={callSettings.iceServers} onChange={(e) => setCallSettings({ ...callSettings, iceServers: e.target.value })}
+              style={{ background: "#0d1219", color: "#e8edf3", border: "1px solid #2a3544", borderRadius: 6, padding: "5px 8px", font: "inherit", fontSize: 12 }} />
+          </label>
+          <p className="muted">Butuh HTTPS atau localhost. Kosong ([]) = hanya jaringan lokal. Frame: CALL_REQUEST/ACCEPT/DECLINE/SIGNAL/END.</p>
         </div>
 
         <div className="card">

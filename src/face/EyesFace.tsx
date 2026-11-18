@@ -67,8 +67,8 @@ const MOUTH: Record<Mouth, string> = {
 
 function Accents({ accent, reduced }: { accent: Accent; reduced: boolean }) {
   const fade = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } };
-  const loop = (a: TargetAndTransition, d = 2.4): { animate: TargetAndTransition; transition: Transition } =>
-    reduced ? { animate: {}, transition: {} } : { animate: a, transition: { duration: d, repeat: Infinity, ease: "easeInOut" } };
+  const loop = (a: TargetAndTransition, d = 2.4, extra: Transition = {}): { animate: TargetAndTransition; transition: Transition } =>
+    reduced ? { animate: {}, transition: {} } : { animate: a, transition: { duration: d, repeat: Infinity, ease: "easeInOut", ...extra } };
   switch (accent) {
     case "blush":
       return (
@@ -99,11 +99,13 @@ function Accents({ accent, reduced }: { accent: Accent; reduced: boolean }) {
       return <motion.circle key="ring" {...fade} cx={120} cy={144} r={6} fill="none" stroke={COLORS.cyan} strokeWidth={2.5} {...(reduced ? {} : { animate: { r: [6, 15], opacity: [0.9, 0] }, transition: { duration: 1.4, repeat: Infinity } })} />;
     case "turn":
       return (
-        <motion.g key="turn" {...fade}>
-          <motion.g {...(reduced ? {} : { animate: { rotate: 360 }, transition: { duration: 1.8, repeat: Infinity, ease: "linear" } })} style={{ transformOrigin: "120px 142px" }}>
-            <path d="M108 142 A12 12 0 0 1 132 142" fill="none" stroke={COLORS.red} strokeWidth={3} strokeLinecap="round" />
-            <path d="M128 136 L134 144 L124 144 Z" fill={COLORS.red} />
-          </motion.g>
+        <motion.g key="turn" {...fade} fill="none" stroke={COLORS.red} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round">
+          {[0, 1, 2].map((i) => (
+            <g key={i}>
+              <motion.path d={`M ${16 + i * 7} 70 l -6 10 l 6 10`} {...loop({ opacity: [0.15, 1, 0.15] }, 1.5, { delay: i * 0.25 })} />
+              <motion.path d={`M ${224 - i * 7} 70 l 6 10 l -6 10`} {...loop({ opacity: [0.15, 1, 0.15] }, 1.5, { delay: i * 0.25 })} />
+            </g>
+          ))}
         </motion.g>
       );
     case "anger":
@@ -133,7 +135,8 @@ export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
       <rect width={240} height={160} fill={COLORS.screen} />
 
       <motion.g animate={reducedMotion ? {} : { y: [0, -1.6, 0] }} transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}>
-        <g filter="url(#eye-glow)" style={{ transform: `translate(${gx}px, ${gy}px)`, transition: "transform 220ms ease-out" }}>
+        <motion.g filter="url(#eye-glow)" style={{ transform: `translate(${expression === "turning" ? 0 : gx}px, ${expression === "turning" ? 0 : gy}px)`, transition: "transform 220ms ease-out" }}
+          {...(expression === "turning" && !reducedMotion ? { animate: { x: [-7, 7, -7] }, transition: { duration: 2.6, repeat: Infinity, ease: "easeInOut" } } : {})}>
           {([-1, 1] as const).map((side) => {
             const cx = CX + side * (p.gap / 2), cy = CY + p.dy;
             const h = eyeH(p, side, blink);
@@ -150,7 +153,7 @@ export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
               </g>
             );
           })}
-        </g>
+        </motion.g>
         <AnimatePresence mode="wait">
           {p.mouth !== "none" && (
             <motion.path key={p.mouth} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} d={MOUTH[p.mouth]}
@@ -159,9 +162,8 @@ export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
         </AnimatePresence>
       </motion.g>
 
-      <AnimatePresence>
-        <Accents key={expression + String(reducedMotion)} accent={p.accent} reduced={reducedMotion} />
-      </AnimatePresence>
+      {/* Tanpa AnimatePresence: animasi exit + pengulangan tak berujung tidak pernah selesai, elemen lama menempel. */}
+      <Accents key={expression + String(reducedMotion)} accent={p.accent} reduced={reducedMotion} />
     </svg>
   );
 }

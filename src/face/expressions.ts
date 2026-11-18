@@ -41,7 +41,7 @@ export const EXPRESSIONS: Record<Expression, FaceParams> = {
   greeting: f({ kind: "arc", brow: { show: 1, y: 16, tilt: 0, arch: 5 }, accent: "blush" }),
   friendly: f({ h: 58, brow: { show: 1, y: 13, tilt: -2, arch: 4 }, accent: "blush" }),
   calling: f({ h: 56, brow: { show: 1, y: 12, tilt: 0, arch: 3 }, accent: "ring" }),
-  turning: f({ w: 27, h: 52, slant: 3, brow: { show: 1, y: 12, tilt: -3, arch: 2 }, accent: "turn" }),
+  turning: f({ w: 28, h: 56, slant: 2, brow: { show: 1, y: 12, tilt: -3, arch: 2 }, accent: "turn" }),
   waiting: f({ h: 58, slant: -4, brow: { show: 1, y: 11, tilt: -4, arch: 3 } }),
   happy: f({ kind: "arc", brow: { show: 1, y: 16, tilt: 0, arch: 6 }, accent: "blush" }),
   sad: f({ h: 50, rTop: 6, slant: -15, brow: { show: 1, y: 7, tilt: -11, arch: 0 }, mouth: "frown", accent: "tear" }),

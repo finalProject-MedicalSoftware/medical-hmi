@@ -20,8 +20,15 @@ export function useHmi(initialConfig: LinkConfig = loadConfig()) {
   const [status, setStatus] = useState<LinkStatus>("off");
   const [detail, setDetail] = useState<string | undefined>();
   const link = useRef<RobotLink | null>(null);
+  const listeners = useRef(new Set<(f: { code: string; data: Record<string, unknown> }) => void>());
 
-  const inject = useCallback((frame: unknown) => setHmi((s) => reduce(s, frame, Date.now())), []);
+  const inject = useCallback((frame: unknown) => {
+    setHmi((s) => reduce(s, frame, Date.now()));
+    const f = frame as { code?: unknown; data?: unknown } | null;
+    if (f && typeof f.code === "string" && f.data && typeof f.data === "object") listeners.current.forEach((fn) => fn({ code: f.code as string, data: f.data as Record<string, unknown> }));
+  }, []);
+  /** Langganan semua frame yang masuk (jaringan + simulator), mis. untuk CALL_*. Mengembalikan fungsi berhenti. */
+  const subscribe = useCallback((fn: (f: { code: string; data: Record<string, unknown> }) => void) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; }, []);
 
   useEffect(() => {
     const id = setInterval(() => setHmi((s) => tick(s, Date.now())), 1000);
@@ -44,5 +51,5 @@ export function useHmi(initialConfig: LinkConfig = loadConfig()) {
   /** true = terkirim ke robot sungguhan; false = tidak tersambung (pemanggil boleh menyimulasikan). */
   const send = useCallback((code: string, data: Record<string, unknown> = {}) => link.current?.send(code, data) ?? false, []);
 
-  return { hmi, cfg, setCfg, status, detail, inject, connect, disconnect, send };
+  return { hmi, cfg, setCfg, status, detail, inject, subscribe, connect, disconnect, send };
 }

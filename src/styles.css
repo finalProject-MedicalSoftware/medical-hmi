@@ -39,3 +39,39 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 .dots span { width: 1.8cqmin; height: 1.8cqmin; border-radius: 50%; background: #2a3544; }
 .dots span.on { background: #22d3ee; }
 .ring { position: absolute; top: 2cqmin; right: 2cqmin; width: 13cqmin; height: 13cqmin; }
+
+/* Adegan isometrik (kit anatomy) diwarnai palet NEVO: biru gelap, putih-cyan, aksen cyan */
+.nevo-iso {
+  --anatomy-paper:#0E1722; --anatomy-face:#172638; --anatomy-top:#1d3047;
+  --anatomy-shade-0:#0b121b; --anatomy-shade-1:#0e1722; --anatomy-shade-2:#122031; --anatomy-shade-3:#16283c;
+  --anatomy-lit-top:#2b6f86; --anatomy-lit-shade:#1c4a5c;
+  --anatomy-hi:#E0F7F7; --anatomy-mid:#6f8aa6; --anatomy-lo:#3b556f; --anatomy-faint:#233a52; --anatomy-lit:#22D3EE;
+  --anatomy-halo:#03070b; --anatomy-weight:.9px;
+}
+
+/* Panggilan video */
+.call-overlay { position: absolute; inset: 0; z-index: 30; background: #05080c; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.call-remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #05080c; }
+.call-local { position: absolute; right: 2.5%; bottom: 14%; width: 22%; aspect-ratio: 4/3; object-fit: cover; border-radius: 14px; border: 2px solid #22d3ee55; background: #0b1017; transform: scaleX(-1); }
+.call-info { position: relative; text-align: center; padding: 0 5%; text-shadow: 0 2px 12px #000; }
+.call-title { font-size: clamp(28px, 9cqmin, 120px); font-weight: 800; color: #fff; }
+.call-title.small { position: absolute; top: -40vh; left: 0; font-size: clamp(18px, 4cqmin, 40px); }
+.call-sub { font-size: clamp(16px, 4cqmin, 48px); color: #cbd5e1; }
+.call-error { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: #7a1d1d; color: #fff; font-size: 18px; }
+.call-live { position: absolute; top: 3%; right: 3%; font-size: 15px; color: #fca5a5; background: #00000088; padding: 6px 12px; border-radius: 999px; }
+.call-actions { position: absolute; bottom: 4%; left: 0; right: 0; display: flex; justify-content: center; gap: 24px; }
+.call-btn { font-size: clamp(18px, 3.4cqmin, 36px); font-weight: 700; padding: 0.7em 1.6em; border-radius: 999px; border: 0; color: #fff; }
+.call-btn.ok { background: #16a34a; } .call-btn.end { background: #dc2626; }
+.call-unmute { position: absolute; z-index: 2; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 20px; border-radius: 12px; }
+
+/* Tampilan kiosk penuh + pengaturan (klik dua kali) */
+.kioskWrap { position: fixed; inset: 0; background: #000; overflow: hidden; }
+.kioskWrap .stage-root { position: absolute; inset: 0; }
+.callFab { position: absolute; left: 2.5%; bottom: 4%; z-index: 20; display: flex; align-items: center; gap: 10px; font-size: 18px; padding: 12px 18px; border-radius: 999px; background: #0b1017cc; border: 1px solid #22d3ee66; color: #e8edf3; }
+.drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(430px, 100%); z-index: 40; background: #0a0f15f2; backdrop-filter: blur(10px); border-left: 1px solid #1f2733; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.drawerHead { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+
+.panel.hidden { display: none; }
+.kioskWrap .stage { position: absolute; inset: 0; }
+.kioskWrap .drawer { background: #0a0f15f2; }
+.kioskWrap .stage { aspect-ratio: auto; border: 0; border-radius: 0; width: auto; height: auto; }
