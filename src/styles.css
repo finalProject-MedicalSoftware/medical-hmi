@@ -75,3 +75,4 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 .kioskWrap .stage { position: absolute; inset: 0; }
 .kioskWrap .drawer { background: #0a0f15f2; }
 .kioskWrap .stage { aspect-ratio: auto; border: 0; border-radius: 0; width: auto; height: auto; }
+.kioskWrap .stage { top: 0; left: 0; width: 100%; height: 100%; }
