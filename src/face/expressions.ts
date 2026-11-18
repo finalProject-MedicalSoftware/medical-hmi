@@ -42,7 +42,7 @@ export const EXPRESSIONS: Record<Expression, FaceParams> = {
   sad: f({ eyeH: 330, lidTop: 0.2, lidSlant: -45, browShow: 1, browY: 60, browTilt: -30, mouthCurve: -0.7 }),
   confused: f({ eyeW: 280, lidTop: 0.15, lidSlant: 25, browShow: 1, browY: 85, browTilt: 20, mouthCurve: -0.1 }),
   tired: f({ lidTop: 0.55, lidBottom: 0.05, browShow: 1, browY: 50, browTilt: -10, mouthCurve: -0.2 }),
-  sleeping: f({ lidTop: 0.94, lidBottom: 0.06, mouthCurve: 0 }),
+  sleeping: f({ lidTop: 1, lidBottom: 0, mouthCurve: 0 }),
   concerned: f({ eyeH: 350, lidTop: 0.12, lidSlant: -25, browShow: 1, browY: 75, browTilt: -22, mouthCurve: -0.3, accent: "red" }),
   angry: f({ eyeH: 300, lidTop: 0.3, lidSlant: 55, browShow: 1, browY: 40, browTilt: 35, mouthCurve: -0.6, accent: "red" }),
   surprised: f({ eyeW: 330, eyeH: 440, eyeR: 140, browShow: 1, browY: 120, mouthCurve: 0, mouthOpen: 0.9 }),

@@ -15,6 +15,11 @@ interface Props { expression: Expression; gaze?: { x: number; y: number }; blink
 function mouthPath(curve: number, open: number) {
   const w = 190, y = 640, dy = curve * 90;
   const left = `${CX - w} ${y}`, right = `${CX + w} ${y}`;
+  if (open > 0.5 && Math.abs(curve) < 0.2) {
+    // Terkejut: mulut "O" bulat
+    const ry = 40 + open * 55;
+    return `M ${CX - 70} ${y + 30} A 70 ${ry} 0 1 0 ${CX + 70} ${y + 30} A 70 ${ry} 0 1 0 ${CX - 70} ${y + 30} Z`;
+  }
   if (open > 0.05) {
     const depth = 40 + open * 150;
     return `M ${left} Q ${CX} ${y + dy + depth * 0.4} ${right} Q ${CX} ${y + depth + Math.max(dy, 0)} ${left} Z`;

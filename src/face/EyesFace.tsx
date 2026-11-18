@@ -104,6 +104,9 @@ export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
             <motion.rect data-part="eye" initial={false} animate={{ x: g.x, y: g.y, width: g.w, height: g.h, rx: p.eyeR }} transition={spring} fill={COLORS.eye} />
             <motion.path initial={false} animate={{ d: lowerLid(g, p) }} transition={spring} fill={COLORS.screen} />
             <motion.path initial={false} animate={{ d: upperLid(g, p, side, blink) }} transition={lidT} fill={COLORS.screen} />
+            {expression === "sleeping" && (
+              <path d={`M ${g.cx - g.w / 2} ${g.cy + 40} Q ${g.cx} ${g.cy + 110} ${g.cx + g.w / 2} ${g.cy + 40}`} fill="none" stroke={COLORS.eye} strokeWidth={22} strokeLinecap="round" />
+            )}
             <motion.path initial={false} animate={{ d: brow(g, p, side), opacity: p.browShow }} transition={spring}
               stroke={COLORS.red} strokeWidth={34} strokeLinecap="round" fill="none" />
           </g>
