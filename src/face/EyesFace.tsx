@@ -66,8 +66,10 @@ function Extras({ expression }: { expression: Expression }) {
     case "turning":
       return (
         <motion.g key="turn" {...common}>
-          <motion.path d="M 700 860 A 100 40 0 1 0 900 860" fill="none" stroke={COLORS.red} strokeWidth={14} strokeLinecap="round"
-            initial={{ pathLength: 0.1 }} animate={{ pathLength: 1 }} transition={{ duration: 1.6, repeat: Infinity, repeatType: "reverse" }} />
+          <motion.g animate={{ rotate: 360 }} transition={{ duration: 1.8, repeat: Infinity, ease: "linear" }} style={{ transformOrigin: "800px 860px" }}>
+            <path d="M 700 860 A 100 100 0 0 1 900 860" fill="none" stroke={COLORS.red} strokeWidth={16} strokeLinecap="round" />
+            <path d="M 880 830 L 905 868 L 862 868 Z" fill={COLORS.red} />
+          </motion.g>
         </motion.g>
       );
     case "love":
