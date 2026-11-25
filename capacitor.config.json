@@ -1,0 +1,12 @@
+{
+  "appId": "id.medicaldelivery.nevohmi",
+  "appName": "NEVO HMI",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

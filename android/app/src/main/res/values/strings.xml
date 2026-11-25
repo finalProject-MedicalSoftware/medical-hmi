@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NEVO HMI</string>
+    <string name="title_activity_main">NEVO HMI</string>
+    <string name="package_name">id.medicaldelivery.nevohmi</string>
+    <string name="custom_url_scheme">id.medicaldelivery.nevohmi</string>
+</resources>

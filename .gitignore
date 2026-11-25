@@ -7,3 +7,11 @@ dist/
 .DS_Store
 public/models/
 public/mediapipe/
+
+# model sumber besar (48 MB); hasil optimasi ada di public/models3d/
+assett-src/*.glb
+
+
+.claude/
+
+.docs/superpowers/

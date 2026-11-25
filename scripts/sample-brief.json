@@ -1,0 +1,61 @@
+{
+  "sequence": 1,
+  "items": [
+    {
+      "name": "Paracetamol 500mg Tablet",
+      "quantity": 15,
+      "unit": "tablet",
+      "handling": "NONE",
+      "instructions": "Minum 1 tablet, 3 kali sehari, sesudah makan, selama 5 hari. Catatan: bila demam",
+      "dose": {
+        "amount": 1,
+        "unit": "tablet",
+        "timesPerDay": 3,
+        "mealTiming": "AFTER_MEAL",
+        "durationDays": 5,
+        "route": "ORAL",
+        "note": "bila demam"
+      }
+    },
+    {
+      "name": "Amoxicillin 500mg Kapsul",
+      "quantity": 21,
+      "unit": "kapsul",
+      "handling": "NONE",
+      "instructions": "Minum 1 kapsul, 3 kali sehari, sesudah makan, selama 7 hari.",
+      "dose": {
+        "amount": 1,
+        "unit": "kapsul",
+        "timesPerDay": 3,
+        "mealTiming": "AFTER_MEAL",
+        "durationDays": 7,
+        "route": "ORAL",
+        "note": null
+      }
+    },
+    {
+      "name": "Insulin Rapid-Acting 100 IU/ml Vial",
+      "quantity": 1,
+      "unit": "vial",
+      "handling": "COLD_CHAIN",
+      "instructions": "Suntikkan (perawat) 1 vial, 3 kali sehari, sebelum makan.",
+      "dose": {
+        "amount": 1,
+        "unit": "vial",
+        "timesPerDay": 3,
+        "mealTiming": "BEFORE_MEAL",
+        "durationDays": null,
+        "route": "INJECTION",
+        "note": null
+      }
+    }
+  ],
+  "patient": {
+    "mrnHash": "eaff2c606ee1e36d086e312d2281d7837ef53617992fc8b5c48fba532dda4721",
+    "initials": "B.S.",
+    "allergies": [
+      "Ibuprofen"
+    ]
+  },
+  "scheduleUrl": "http://localhost:3000/jadwal/DELIV-DEMO-0001?t=demo-token-tidak-valid"
+}

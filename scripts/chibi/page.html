@@ -1,0 +1,127 @@
+<!doctype html><html><body style="margin:0;background:#e3e9ec">
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {mergeGeometries,mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
+import {buildCharacter,NURSE,PATIENT} from './chibi.js';
+const q=new URLSearchParams(location.search); const what=q.get('a'); const views=(q.get('v')||'0,50,90,180').split(',').map(Number); const reload=q.get('reload')==='1';
+const W=520,H=640;
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(W*views.length,H);document.body.appendChild(r.domElement);
+r.setScissorTest(true);r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.0;r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xe3e9ec);
+scene.environment=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),0.04).texture;
+const dl=new THREE.DirectionalLight(0xffffff,1.6);dl.position.set(2,4,3);dl.castShadow=true;scene.add(dl);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(2,48),new THREE.MeshStandardMaterial({color:0xf1f4f5,roughness:.9}));floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
+let obj = what==='nurse'?buildCharacter(NURSE):buildCharacter(PATIENT);
+/**
+ * Gabung mesh statis per (tulang, material) agar satu karakter ~20 draw call (anggaran adegan ≤150).
+ * Node yang digerakkan/disembunyikan Character.tsx tetap terpisah: eye_*, mouth*, mask*.
+ */
+const BONES=new Set(['hips','spine','chest','neck','head','upperArm_L','foreArm_L','hand_L','upperArm_R','foreArm_R','hand_R','thigh_L','shin_L','foot_L','thigh_R','shin_R','foot_R']);
+const KEEP=/^(eye_|mouth|mask)/;
+/** Tanda material: potongan berbeda instance tapi sifatnya sama boleh berbagi satu draw call. */
+function matSig(mt){
+  const c=(x)=>x&&x.isColor?x.getHexString():'';
+  return [mt.type,c(mt.color),c(mt.emissive),mt.map?mt.map.uuid:'',mt.normalMap?mt.normalMap.uuid:'',mt.roughness,mt.metalness,mt.transparent,mt.opacity,mt.side,mt.alphaTest,mt.clearcoat??'',mt.sheen??'',mt.depthWrite,mt.vertexColors].join(',');
+}
+function mergeStatic(root){
+  root.updateMatrixWorld(true);
+  const groups=new Map(); let before=0;
+  root.traverse((m)=>{
+    if(!m.isMesh) return; before++;
+    for(let a=m;a;a=a.parent){ if(KEEP.test(a.name)) return; if(BONES.has(a.name)) break; }
+    let bone=m.parent; while(bone && !BONES.has(bone.name)) bone=bone.parent;
+    if(!bone) return;
+    const key=bone.name+'|'+matSig(m.material)+'|'+m.castShadow;
+    if(!groups.has(key)) groups.set(key,{bone,material:m.material,cast:m.castShadow,list:[]});
+    groups.get(key).list.push(m);
+  });
+  let merged=0;
+  for(const g of groups.values()){
+    if(g.list.length<2) continue;
+    const inv=new THREE.Matrix4().copy(g.bone.matrixWorld).invert();
+    const geos=g.list.map((m)=>{
+      let geo=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
+      for(const k of Object.keys(geo.attributes)) if(!['position','normal','uv'].includes(k)) geo.deleteAttribute(k);
+      if(!geo.attributes.normal) geo.computeVertexNormals();
+      if(!geo.attributes.uv) geo.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count*2),2));
+      const mat=new THREE.Matrix4().multiplyMatrices(inv,m.matrixWorld);
+      geo.applyMatrix4(mat);
+      if(mat.determinant()<0){ // cermin: balik urutan segitiga agar sisi depan tetap benar
+        for(const k of ['position','normal','uv']){ const a=geo.attributes[k], n=a.itemSize; for(let t=0;t<a.count;t+=3) for(let c=0;c<n;c++){ const x=a.array[t*n+c]; a.array[t*n+c]=a.array[(t+2)*n+c]; a.array[(t+2)*n+c]=x; } }
+      }
+      return geo;
+    });
+    const out=new THREE.Mesh(mergeVertices(mergeGeometries(geos),1e-5),g.material);
+    out.name=g.bone.name+'_merged'; out.castShadow=g.cast; out.receiveShadow=true; out.userData.keep=true;
+    g.list.forEach((m)=>m.parent.remove(m));
+    g.bone.add(out); merged+=g.list.length-1;
+  }
+  let after=0; const dbg=[]; root.traverse((m)=>{ if(m.isMesh){ after++; let b=m.parent; while(b&&!BONES.has(b.name)) b=b.parent; dbg.push((b?b.name:'-')+' '+(m.name||'?')+' '+m.material.type+' #'+(m.material.color?m.material.color.getHexString():'')+(m.material.map?' map':'')); } });
+  window.__dbg=dbg;
+  window.__meshes={before,after};
+}
+/**
+ * Langkah 2: semua potongan bermaterial sama di SELURUH tulang → satu SkinnedMesh berbobot kaku
+ * (tiap vertex 100% ikut tulang pemiliknya, jadi gerak identik dengan mesh per tulang, tapi 1 draw call per material).
+ */
+function toRigidSkinned(root){
+  root.updateMatrixWorld(true);
+  const boneList=[]; root.traverse((o)=>{ if(BONES.has(o.name)) boneList.push(o); });
+  const idx=new Map(boneList.map((b,i)=>[b,i]));
+  const rootInv=new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const groups=new Map();
+  root.traverse((m)=>{
+    if(!m.isMesh||m.isSkinnedMesh) return;
+    for(let a=m;a;a=a.parent){ if(KEEP.test(a.name)) return; if(BONES.has(a.name)) break; }
+    let bone=m.parent; while(bone && !BONES.has(bone.name)) bone=bone.parent;
+    if(!bone) return;
+    const key=matSig(m.material);
+    if(!groups.has(key)) groups.set(key,{material:m.material,list:[]});
+    groups.get(key).list.push({m,bone});
+  });
+  const skeleton=new THREE.Skeleton(boneList);
+  for(const [key,g] of groups){
+    const geos=g.list.map(({m,bone})=>{
+      let geo=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();
+      for(const k of Object.keys(geo.attributes)) if(!['position','normal','uv'].includes(k)) geo.deleteAttribute(k);
+      if(!geo.attributes.normal) geo.computeVertexNormals();
+      if(!geo.attributes.uv) geo.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count*2),2));
+      const mat=new THREE.Matrix4().multiplyMatrices(rootInv,m.matrixWorld);
+      geo.applyMatrix4(mat);
+      if(mat.determinant()<0) for(const k of ['position','normal','uv']){ const a=geo.attributes[k], n=a.itemSize; for(let t=0;t<a.count;t+=3) for(let c=0;c<n;c++){ const x=a.array[t*n+c]; a.array[t*n+c]=a.array[(t+2)*n+c]; a.array[(t+2)*n+c]=x; } }
+      const n=geo.attributes.position.count, bi=idx.get(bone);
+      geo.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(new Uint16Array(n*4).map((_,i)=>i%4===0?bi:0),4));
+      geo.setAttribute('skinWeight',new THREE.Float32BufferAttribute(new Float32Array(n*4).map((_,i)=>i%4===0?1:0),4));
+      return geo;
+    });
+    const sm=new THREE.SkinnedMesh(mergeVertices(mergeGeometries(geos),1e-5),g.material);
+    sm.name='body_'+(g.material.color?g.material.color.getHexString():'x'); sm.userData.keep=true;
+    root.add(sm); sm.bind(skeleton,new THREE.Matrix4());
+    g.list.forEach(({m})=>m.parent.remove(m));
+  }
+  let after=0; const dbg=[]; root.traverse((m)=>{ if(m.isMesh){ after++; dbg.push((m.isSkinnedMesh?'skin ':'')+m.name+' #'+(m.material.color?m.material.color.getHexString():'')); } });
+  window.__meshes={before:window.__meshes.before,after}; window.__dbg=dbg;
+}
+mergeStatic(obj);
+toRigidSkinned(obj);
+async function finish(){
+  const exp=new GLTFExporter();
+  const glb=await new Promise((res,rej)=>exp.parse(obj,res,rej,{binary:true,onlyVisible:true}));
+  const bytes=new Uint8Array(glb); let s='';for(let i=0;i<bytes.length;i+=0x8000)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+  window.__glb=btoa(s); window.__size=bytes.length;
+  let show=obj;
+  if(reload){ const g=await new GLTFLoader().parseAsync(glb,''); show=g.scene; scene.remove(obj); scene.add(show); }
+  const b=new THREE.Box3().setFromObject(show);const c=b.getCenter(new THREE.Vector3());const sz=b.getSize(new THREE.Vector3());
+  const focus=q.get('focus'); const target=focus==='head'?new THREE.Vector3(0,sz.y*.8,0):c; const fov=focus==='head'?24:28; const R=(focus==='head'?1.5:Math.max(sz.y*1.1,sz.x*1.05*H/W)/2/Math.tan(fov*Math.PI/360));
+  views.forEach((deg,i)=>{const cam=new THREE.PerspectiveCamera(focus==='head'?24:28,W/H,0.01,100);const a=deg*Math.PI/180;
+    cam.position.set(target.x+Math.sin(a)*R,target.y+sz.y*0.05,target.z+Math.cos(a)*R);cam.lookAt(target);
+    r.setViewport(i*W,0,W,H);r.setScissor(i*W,0,W,H);r.render(scene,cam);});
+  window.__done=true;
+}
+scene.add(obj);
+finish().catch(e=>{window.__err=String(e&&e.stack||e);window.__done=true;});
+</script></body></html>

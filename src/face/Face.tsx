@@ -1,33 +1,129 @@
-import { EyesFace } from "./EyesFace";
+import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { CareFace } from "./CareFace";
-import { IsoScene } from "../scenes/iso/IsoScene";
-import { faceRobot } from "../scenes/iso/scenes3d";
-import { useMemo } from "react";
+import { EyesFace } from "./EyesFace";
 import { useIdleLife } from "./useIdleLife";
 import type { Expression } from "./expressions";
+import { Icon } from "../ui/Icon";
+import { DUR, EASE, SPRING } from "../motion";
 
-export type FaceMode = "care" | "eyes" | "robot3d";
+export type FaceMode = "care" | "eyes";
 export const FACE_MODES: { id: FaceMode; label: string }[] = [
   { id: "care", label: "Care (default)" },
   { id: "eyes", label: "Klasik NEVO" },
-  { id: "robot3d", label: "Robot 3D" },
 ];
 
 export interface FaceProps {
   mode: FaceMode;
   expression: Expression;
-  /** Arah pandang manual (-1..1) dari kamera/simulator; kosong = melayang sendiri. */
+  /** Arah pandang (-1..1) dari kamera/pointer; kosong = melayang sendiri. */
   gaze?: { x: number; y: number };
   reducedMotion?: boolean;
+  /** Rata-rata detik antar kedip (acak). */
+  blinkEverySec?: number;
+  /** Robot sedang bicara (mulut tetap mengikuti ekspresi; tidak dianimasikan). */
+  speaking?: boolean;
+  /** Matikan reaksi sentuh (mis. pratinjau kecil). */
+  interactive?: boolean;
 }
 
-/** Pemilih mode: satu model ekspresi, renderer berbeda. Tidur = mata diam tanpa kedip/pandangan. */
-export function Face({ mode, expression, gaze, reducedMotion = false }: FaceProps) {
-  const robotBuild = useMemo(() => faceRobot(expression), [expression]);
+/** Ekspresi yang boleh "diganggu" reaksi sentuh; adegan penting (putar, panggilan, sedih) tidak ditimpa. */
+const PLAYFUL = new Set<Expression>(["neutral", "friendly", "greeting", "eager", "happy", "waiting", "love", "sleeping", "focused", "confused", "tired"]);
+
+type Burst = { id: number; x: number; y: number; kind: "spark" | "heart" };
+
+/**
+ * Pemilih mode + lapisan interaksi:
+ * ketuk = "boop" (squash, mata ^^, percikan) · ketuk cepat ≥3x = jatuh hati · ≥6x = pusing · elus (geser sambil tekan) = senang + hati.
+ * Tidur: ketuk membangunkan sesaat (kaget) lalu kembali tidur.
+ */
+export function Face({ mode, expression, gaze, reducedMotion = false, blinkEverySec, interactive = true }: FaceProps) {
   const alive = !reducedMotion && expression !== "sleeping";
-  const idle = useIdleLife(alive);
-  const g = gaze ?? idle.gaze;
-  const props = { expression, gaze: g, blink: idle.blink, reducedMotion };
-  if (mode === "robot3d") return <IsoScene build={robotBuild} reduced={reducedMotion} label="Robot NEVO" />;
-  return mode === "eyes" ? <EyesFace {...props} /> : <CareFace {...props} />;
+  const idle = useIdleLife(alive, blinkEverySec);
+  const [reaction, setReaction] = useState<Expression | null>(null);
+  const [bursts, setBursts] = useState<Burst[]>([]);
+  const squash = useAnimationControls();
+  const taps = useRef<number[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const stroke = useRef<{ x: number; y: number; dist: number; down: boolean; lastHeart: number }>({ x: 0, y: 0, dist: 0, down: false, lastHeart: 0 });
+  const box = useRef<HTMLDivElement>(null);
+  const seq = useRef(0);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const canPlay = interactive && !reducedMotion && PLAYFUL.has(expression);
+
+  const react = (e: Expression, ms: number) => {
+    setReaction(e);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setReaction(null), ms);
+  };
+  const local = (ev: PointerEvent) => {
+    const r = box.current?.getBoundingClientRect();
+    return r ? { x: ev.clientX - r.left, y: ev.clientY - r.top } : { x: 0, y: 0 };
+  };
+  const spawn = (x: number, y: number, kind: Burst["kind"], n: number) => {
+    const add = Array.from({ length: n }, () => ({ id: ++seq.current, x, y, kind }));
+    setBursts((b) => [...b.slice(-24), ...add]);
+    setTimeout(() => setBursts((b) => b.filter((p) => !add.includes(p))), 1400);
+  };
+
+  const onDown = (ev: PointerEvent) => {
+    if (!canPlay) return;
+    const p = local(ev);
+    stroke.current = { ...p, dist: 0, down: true, lastHeart: 0 };
+    const now = performance.now();
+    taps.current = [...taps.current.filter((t) => now - t < 1600), now];
+    const n = taps.current.length;
+    void squash.start({ scaleX: [1, 1.1, 0.96, 1.02, 1], scaleY: [1, 0.86, 1.05, 0.99, 1], transition: { duration: DUR.tap, ease: EASE.out } });
+    if (expression === "sleeping") { react("surprised", 1300); spawn(p.x, p.y, "spark", 6); return; }
+    if (n >= 6) { react("confused", 1800); spawn(p.x, p.y, "spark", 10); taps.current = []; }
+    else if (n >= 3) { react("love", 1800); spawn(p.x, p.y, "heart", 5); }
+    else { react("happy", 1300); spawn(p.x, p.y, "spark", 7); }
+  };
+  const onMove = (ev: PointerEvent) => {
+    const s = stroke.current;
+    if (!canPlay || !s.down) return;
+    const p = local(ev);
+    s.dist += Math.hypot(p.x - s.x, p.y - s.y);
+    s.x = p.x; s.y = p.y;
+    // elus: setelah ~120px geser, hati keluar berkala dan wajah meleleh senang
+    if (s.dist > 120) {
+      react("love", 1500);
+      const now = performance.now();
+      if (now - s.lastHeart > 220) { s.lastHeart = now; spawn(p.x, p.y, "heart", 1); }
+    }
+  };
+  const onUp = () => { stroke.current.down = false; };
+
+  const shown = canPlay && reaction ? reaction : expression;
+  const wake = expression === "sleeping" && reaction !== null;
+  const props = { expression: shown, gaze: gaze ?? idle.gaze, blink: wake ? false : idle.blink, browTwitch: idle.browTwitch, reducedMotion };
+
+  return (
+    <div ref={box} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp}
+      style={{ position: "relative", width: "100%", height: "100%", touchAction: "none" }}>
+      {/* miring kepala sesekali (idle) + squash saat disentuh */}
+      <motion.div animate={squash} style={{ width: "100%", height: "100%" }}>
+        <motion.div animate={{ rotate: alive ? idle.tilt : 0 }} transition={SPRING.tilt} style={{ width: "100%", height: "100%" }}>
+          {mode === "eyes" ? <EyesFace {...props} /> : <CareFace {...props} />}
+        </motion.div>
+      </motion.div>
+      <AnimatePresence>
+        {bursts.map((b) => {
+          const a = ((b.id * 137.5) % 360) * (Math.PI / 180), d = b.kind === "heart" ? 70 : 60 + (b.id % 4) * 18;
+          return (
+            <motion.span key={b.id} aria-hidden="true"
+              initial={{ x: b.x, y: b.y, scale: 0.2, opacity: 1 }}
+              animate={b.kind === "heart"
+                ? { x: b.x + Math.cos(a) * 30, y: b.y - d - 40, scale: [0.2, 1.2, 1], opacity: [1, 1, 0], rotate: (b.id % 2 ? 1 : -1) * 15 }
+                : { x: b.x + Math.cos(a) * d, y: b.y + Math.sin(a) * d, scale: [0.2, 1.1, 0], opacity: [1, 1, 0] }}
+              transition={{ duration: b.kind === "heart" ? DUR.heartFloat : DUR.spark, ease: EASE.out }}
+              style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", marginLeft: -10, marginTop: -10, fontSize: b.kind === "heart" ? 26 : 20, color: b.kind === "heart" ? "#FF5C8A" : "#9BF3FF", textShadow: "0 0 12px currentColor" }}>
+              <Icon name={b.kind === "heart" ? "heart" : "sparkle"} />
+            </motion.span>
+          );
+        })}
+      </AnimatePresence>
+    </div>
+  );
 }

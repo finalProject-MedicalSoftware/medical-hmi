@@ -74,9 +74,18 @@ Layar koridor = wajah saja; data obat baru muncul saat robot `ARRIVED`/`PRESENTI
 - **Menu klik dua kali** layar penuh: rail Status / Sambungan / Wajah / Panggilan / Simulasi.
 - Baterai rendah kini berlaku juga dari state ERROR/SLEEPING; tombol "Baterai rendah"/"Galat" di simulator mereset ke IDLE dulu.
 
-## Revisi 3 (2026-11-19): M4 + M6 + visual
-- **Mode wajah** (M6): `Care` (default, mata pil + pupil + alis + mulut + iris berwarna, desain sendiri), `Klasik NEVO` (mata pil polos), `Robot 3D` (robot NEVO isometrik berlayar wajah, kit anatomy). Mode Lensa dan Emoji dihapus.
-- **Robot NEVO 3D** (`src/scenes/iso/nevo.ts`) mengikuti foto `public/images/nevo`: badan putih, panel depan gelap + bar sensor, aksen merah, strip LED cyan, kepala berlayar dengan pita merah + cincin telinga, tray obat gelap di BELAKANG (2 rak + bin).
-- **Semua adegan jadi isometrik 3D** (`scenes3d.ts`): menyapa, putar 180°, ambil obat, terima kasih, tidak diambil, telepon, dosis/jumlah, jam minum, makan, kalender hari, penanganan khusus. QA visual: `?view=scene&s=<nama>&t=<detik>`.
-- **M4 kamera** (`src/vision/`): MediaPipe (WASM + model di `public/`; `npm run prepare:vision`, otomatis saat `dev`/`build`). Opt-in di Pengaturan > Kamera. Fitur: mata mengikuti wajah, bangun dari tidur saat ada orang, balas lambaian (telapak terbuka bolak-balik, `wave.ts` + tes). Diproses di tablet, tidak merekam/mengirim gambar; mati saat panggilan video.
-- **Menu klik dua kali**: header + rel chip bergrup (Umum / Pengalaman / Pengembang), kartu, kartu pilihan wajah dengan pratinjau hidup, saklar kamera.
+## Revisi 3-4 (2026-11-19)
+- **Mode wajah**: `Care` (default; mata pil + pupil + alis + mulut + iris berwarna) dan `Klasik NEVO`. Robot 3D, Lensa, Emoji dihapus. Kilau putih Klasik kini ikut memipih saat kedip. **Kedip acak**: kiri/kanan bisa sendiri-sendiri, rata-rata tiap N detik (Pengaturan > Wajah).
+- **Animasi alur = motion graphic kamar isolasi RS** (`src/scenes/world/`, `flow.tsx`): pasien bermasker di tempat tidur, robot NEVO (tampak samping) tiba, berputar 180°, pasien berdiri mengambil obat dari tray belakang, terima kasih, tidak diambil (perawat datang), telepon dokter. Adegan anatomy 3D dihapus.
+- **Animasi obat mengikuti data SIMRS**: bentuk obat dari nama/satuan (kapsul Amoxicillin merah-putih, Omeprazole ungu-pink, tablet CTM kuning, vial, ampul, kantong infus), jumlah, kali/hari, makan, lama; pasien nyata mempraktikkan cara pakai. Katalog = seed SIMRS (`src/sim/catalog.ts`); pilih obat di Pengaturan > Obat.
+- **Pengaturan**: ketuk dua kali layar → PIN (bawaan 1234, 5 salah = kunci 30 dtk) → menu tema terang gaya NEVO app: Dasar (kecerahan, volume), Sambungan, Wajah, Kamera, Panggilan, Obat, Simulasi, Keamanan (ganti PIN), Tentang.
+- **M4 kamera** (`src/vision/`, MediaPipe, opt-in) dan panggilan video (`src/call/`) tetap.
+
+## Revisi 5 (2026-11-20)
+- Kedip hanya dua mata (kedip satu mata dihapus). Alis dan mulut di KEDUA mode kini selalu ada dan bergerak ala servo (spring kaku, kedutan alis acak, mulut bergerak bertahap saat robot bicara). Care: ekspresi senang tidak lagi ^^ (mata terbuka, pipi terangkat, pupil membesar).
+- Animasi: token gerak (`src/motion.ts`), peralihan adegan ala potongan video, kamera pelan, robot masuk dengan perlambatan + roda mengikuti jarak, **putaran robot sungguhan** (samping → depan → samping, `yaw`), orang bernapas.
+- Kamera M4: pelacakan mata lebih terlihat (gain besar, dihaluskan, ±12 fps, kamera menang atas pointer saat ada orang), pratinjau uji + titik hidung + saklar "balik arah".
+- Suara: ucapan Indonesia perangkat (`src/audio/`), teks dari data SIMRS (nama obat dinormalkan: 500mg → 500 miligram), durasi langkah menyesuaikan panjang ucapan, mulut robot bergerak saat bicara. Kecepatan/volume di Pengaturan > Dasar.
+- Kontrak SIMRS ↔ HMI: `src/meds/contract.test.ts` memastikan langkah animasi, caption, dan ucapan = kalimat `instructions` SIMRS untuk semua kombinasi dosis (resep lama tanpa `dose`: teks apa adanya; catatan dokter dibacakan).
+- PIN dimatikan secara bawaan (nyalakan di Pengaturan > Keamanan).
+- M7: Capacitor Android (`android/`), `npm run android:apk`, robot tiruan `npm run fake-robot`, panduan `docs/UJI-POSTMAN-DAN-APK.md`.

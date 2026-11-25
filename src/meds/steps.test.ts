@@ -18,9 +18,9 @@ describe("langkah animasi", () => {
     expect(s).toHaveLength(1);
     expect(s[0]).toMatchObject({ kind: "text", caption: "Minum 1 tablet" });
   });
-  it("suntik: hanya 'disuntik perawat'; obat khusus menambah peringatan", () => {
+  it("suntik: 'disuntik perawat' + jadwal dari resep; obat khusus menambah peringatan", () => {
     const inj = buildSteps(item({ handling: "COLD_CHAIN", dose: { amount: 1, unit: "ampul", timesPerDay: 1, mealTiming: "ANYTIME", durationDays: null, route: "INJECTION", note: null } }));
-    expect(inj.map((s) => s.kind)).toEqual(["what", "special"]);
+    expect(inj.map((s) => s.kind)).toEqual(["what", "times", "special"]);
     expect(inj[0].caption).toBe("Disuntik perawat");
   });
   it("tanpa waktu makan/lama dilewati; total waktu positif", () => {

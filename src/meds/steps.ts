@@ -10,8 +10,10 @@ export type StepKind = "what" | "route" | "times" | "meal" | "duration" | "speci
 export interface Step {
   kind: StepKind;
   caption: string;
-  ms: number; // lama tampil
-  amount?: number; unit?: string; times?: number; meal?: MealTiming; days?: number; route?: Route; handling?: Handling;
+  /** Kalimat yang diucapkan robot untuk langkah ini (selaras dengan caption dan teks SIMRS `instructions`). */
+  say: string;
+  ms: number; // lama tampil (minimum; garis waktu menambah bila ucapan lebih panjang)
+  drug?: string; amount?: number; unit?: string; times?: number; meal?: MealTiming; days?: number; route?: Route; handling?: Handling;
 }
 
 const FRACTIONS: Record<number, string> = { 0.25: "1/4", 0.5: "1/2", 0.75: "3/4" };
@@ -35,21 +37,27 @@ export const HANDLING_CAPTION: Record<Handling, string> = {
   NONE: "", COLD_CHAIN: "Obat dingin: simpan di tempat sejuk", CONTROLLED: "Obat khusus: ikuti arahan perawat", HIGH_ALERT: "Obat perlu kewaspadaan: patuhi dosis",
 };
 
+const sentence = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);
+
 export function buildSteps(item: BriefItem): Step[] {
   const d = item.dose;
   const special: Step[] = item.handling !== "NONE"
-    ? [{ kind: "special", caption: HANDLING_CAPTION[item.handling], ms: 3500, handling: item.handling }] : [];
+    ? [{ kind: "special", caption: HANDLING_CAPTION[item.handling], say: sentence(HANDLING_CAPTION[item.handling]), ms: 5500, handling: item.handling }] : [];
   if (!d) {
-    return [{ kind: "text", caption: item.instructions || item.name, ms: 6000 }, ...special];
+    const text = item.instructions || item.name;
+    return [{ kind: "text", caption: text, say: sentence(text), ms: 8000 }, ...special];
   }
+  const what = d.route === "INJECTION" ? ROUTE_VERB.INJECTION : `${ROUTE_VERB[d.route]} ${formatAmount(d.amount)} ${d.unit}`;
   const steps: Step[] = [
-    { kind: "what", caption: d.route === "INJECTION" ? ROUTE_VERB.INJECTION : `${ROUTE_VERB[d.route]} ${formatAmount(d.amount)} ${d.unit}`, ms: 4200, amount: d.amount, unit: d.unit, route: d.route },
+    { kind: "what", caption: what, say: d.route === "INJECTION" ? "Obat ini disuntikkan oleh perawat." : sentence(what), ms: 6500, drug: item.name, amount: d.amount, unit: d.unit, route: d.route },
   ];
-  if (d.route !== "INJECTION") {
-    steps.push({ kind: "times", caption: `${d.timesPerDay} kali sehari`, ms: 3500, times: d.timesPerDay });
-    if (d.mealTiming !== "ANYTIME") steps.push({ kind: "meal", caption: MEAL_CAPTION[d.mealTiming], ms: 3500, meal: d.mealTiming });
-    if (d.durationDays) steps.push({ kind: "duration", caption: `Selama ${d.durationDays} hari`, ms: 3000, days: d.durationDays });
-    if (d.note) steps.push({ kind: "note", caption: d.note, ms: 4000 });
+  // Suntik: perawat yang memberi, tetapi jadwalnya (berapa kali, sebelum/sesudah makan, berapa hari) tetap
+  // ditampilkan karena tertulis di resep SIMRS (mis. insulin 3 kali sehari sebelum makan).
+  {
+    steps.push({ kind: "times", caption: `${d.timesPerDay} kali sehari`, say: sentence(`${d.timesPerDay} kali sehari`), ms: 5000, times: d.timesPerDay });
+    if (d.mealTiming !== "ANYTIME") steps.push({ kind: "meal", caption: MEAL_CAPTION[d.mealTiming], say: sentence(MEAL_CAPTION[d.mealTiming]), ms: 5000, meal: d.mealTiming });
+    if (d.durationDays) steps.push({ kind: "duration", caption: `Selama ${d.durationDays} hari`, say: sentence(`Selama ${d.durationDays} hari`), ms: 5000, days: d.durationDays });
+    if (d.note) steps.push({ kind: "note", caption: d.note, say: sentence(`Catatan dokter: ${d.note}`), ms: 6500 });
   }
   return [...steps, ...special];
 }

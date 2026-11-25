@@ -23,7 +23,31 @@ export interface BriefItem {
   handling: Handling;
 }
 
-export interface Brief { sequence: number; items: BriefItem[] }
+/**
+ * Identitas & keselamatan pasien (SIMRS `hmi.patient`, dititipkan backend di OP.tray_tasks[].brief).
+ * Tanpa nama lengkap/MRN: hanya hash MRN untuk mencocokkan scan gelang, inisial, dan alergi.
+ */
+export interface BriefPatient { mrnHash: string; initials: string; allergies: string[] }
+
+export interface Brief {
+  sequence: number;
+  items: BriefItem[];
+  /** Opsional (BRIEF lama tidak punya): tanpa ini langkah scan gelang dilewati. */
+  patient?: BriefPatient;
+  /** URL jadwal minum obat untuk keluarga (bertoken, dari SIMRS); ditampilkan sebagai QR di akhir. */
+  scheduleUrl?: string;
+}
+
+function parsePatient(p: unknown): BriefPatient | undefined {
+  if (!p || typeof p !== "object") return undefined;
+  const o = p as Record<string, unknown>;
+  if (typeof o.mrnHash !== "string" || !/^[0-9a-fA-F]{64}$/.test(o.mrnHash)) return undefined;
+  return {
+    mrnHash: o.mrnHash.toLowerCase(),
+    initials: typeof o.initials === "string" ? o.initials.slice(0, 12) : "",
+    allergies: Array.isArray(o.allergies) ? o.allergies.filter((a): a is string => typeof a === "string" && a.trim() !== "").map((a) => a.trim()).slice(0, 10) : [],
+  };
+}
 
 const MEALS = ["ANYTIME", "BEFORE_MEAL", "AFTER_MEAL", "WITH_MEAL"];
 const ROUTES = ["ORAL", "CHEW", "DISSOLVE", "DROPS", "TOPICAL", "INHALE", "INJECTION"];
@@ -64,5 +88,8 @@ export function parseBrief(data: unknown): Brief | null {
       handling: (HANDLING.includes(o.handling as string) ? o.handling : "NONE") as Handling,
     });
   }
-  return items.length ? { sequence: isNum(d.sequence) ? d.sequence : 1, items } : null;
+  if (!items.length) return null;
+  const patient = parsePatient(d.patient);
+  const scheduleUrl = typeof d.scheduleUrl === "string" && /^https?:\/\//.test(d.scheduleUrl) ? d.scheduleUrl : undefined;
+  return { sequence: isNum(d.sequence) ? d.sequence : 1, items, ...(patient ? { patient } : {}), ...(scheduleUrl ? { scheduleUrl } : {}) };
 }

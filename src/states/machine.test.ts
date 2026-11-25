@@ -87,4 +87,61 @@ describe("mesin status HMI", () => {
     expect(gone.state).toBe("MOVING");
     expect(gone.brief).toBeNull();
   });
+  it("INIT robot: persiapan → siap; gagal → galat dengan alasan; rincian checks disimpan", () => {
+    let s = initial(0);
+    s = reduce(s, { code: "INIT", data: { status: "INITIALIZING", init_message: "Checking", mode: "NAVIGATION", elapsed_sec: 12, timeout_sec: 60,
+      checks: [{ id: "nav_service", label: "Service navigasi", state: "active", required: false }, { id: "amcl", label: "Lokalisasi", state: "WAIT", required: true }, { bad: 1 }] } }, 1);
+    expect(s.state).toBe("BOOTING");
+    expect(s.init?.checks.map((c) => [c.id, c.state])).toEqual([["nav_service", "ACTIVE"], ["amcl", "WAIT"]]);
+    expect(s.init?.elapsedSec).toBe(12);
+    s = reduce(s, { code: "INIT", data: { status: "READY", init_message: "ok" } }, 2);
+    expect(s.state).toBe("IDLE");
+    s = reduce(s, { code: "INIT", data: { status: "FAILED", init_message: "Global timeout (60 s). No /map received." } }, 3);
+    expect(s.state).toBe("ERROR");
+    expect(s.error).toContain("No /map");
+  });
+  // Frame persis dari robot (nevo_diagnostic_node HEAD 0143a36 + nevo_robot_api): tanpa checks/mode/elapsed_sec.
+  const diag = (status: string, init_message: string) => ({ code: "INIT", data: { robot_id: "TFRB2", ui_id: "TFUI2", status, init_message } });
+  it("INIT robot nyata: tahap boot → periksa (detik dari pesan) → siap", () => {
+    let s = reduce(initial(0), diag("INITIALIZING", "System boot started. Waiting for grace period."), 1000);
+    expect(s.state).toBe("BOOTING");
+    expect(s.init?.stage).toBe("BOOT");
+    s = reduce(s, diag("INITIALIZING", "Grace period elapsed. Checking system readiness."), 31_000);
+    expect(s.init?.stage).toBe("CHECK");
+    s = reduce(s, diag("INITIALIZING", "Checking system topics… elapsed 42 s."), 42_000);
+    expect(s.init?.elapsedSec).toBe(42);
+    s = reduce(s, diag("READY", "All systems operational. Robot is ready."), 50_000);
+    expect(s.state).toBe("IDLE");
+  });
+  it("READY dari robot_api (tiap 5 dtk) tidak memotong persiapan yang masih berjalan; mode dicatat", () => {
+    let s = reduce(initial(0), diag("INITIALIZING", "Checking system topics… elapsed 25 s."), 1000);
+    s = reduce(s, { code: "READY", data: { robot_id: "TFRB2", ui_id: "TFUI2", mode: "mapping", ready: true } }, 2000);
+    expect(s.state).toBe("BOOTING");
+    expect(s.init?.mode).toBe("MAPPING");
+    // tanpa INIT baru terlalu lama (diagnostic sudah siap tapi frame READY-nya terlewat) → READY robot_api mengakhiri persiapan
+    s = reduce(s, { code: "READY", data: { mode: "mapping", ready: true } }, 1000 + 31_000);
+    expect(s.state).toBe("IDLE");
+  });
+  it("waiting for: map amcl odom → daftar periksa; status lain dari tifa/nevo-app dinormalkan", () => {
+    let s = reduce(initial(0), diag("INITIALIZING", "Checking system readiness (12s) — waiting for: amcl odom "), 1);
+    expect(s.init?.elapsedSec).toBe(12);
+    expect(s.init?.checks.map((c) => [c.id, c.state])).toEqual([["map", "OK"], ["amcl", "WAIT"], ["odom", "WAIT"]]);
+    s = reduce(s, { code: "INIT", data: { status: "checking_sensors", init_message: "Sensor check" } }, 2);
+    expect(s.state).toBe("BOOTING");
+    s = reduce(s, { code: "INIT", data: { status: "ERROR", init_message: "Global timeout (300 s). No /amcl_pose received." } }, 3);
+    expect(s.state).toBe("ERROR");
+  });
+  it("persiapan basi (link putus / frame hilang) tidak menahan layar selamanya", () => {
+    let s = reduce(initial(0), diag("INITIALIZING", "Checking system topics… elapsed 40 s."), 1000);
+    expect(tick(s, 1000 + 20_000).state).toBe("BOOTING");
+    expect(tick(s, 1000 + 61_000).state).toBe("IDLE");
+    // masa tenggang boleh sunyi lebih lama (diagnostic hanya mengirim sekali di awal)
+    s = reduce(initial(0), diag("INITIALIZING", "System boot started. Waiting for grace period."), 1000);
+    expect(tick(s, 1000 + 61_000).state).toBe("BOOTING");
+  });
+  it("INIT tidak mengganggu robot yang sedang bertugas", () => {
+    let s = reduce(initial(0), { code: "GOAL_COMPLETE", data: { sequence: 1 } }, 1);
+    s = reduce(s, { code: "INIT", data: { status: "INITIALIZING" } }, 2);
+    expect(s.state).toBe("ARRIVED");
+  });
 });

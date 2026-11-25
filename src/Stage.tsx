@@ -1,9 +1,24 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { VoiceApi } from "./audio/useVoice";
+import { CAPTION_WORD, CAPTION_WORDS, DELAY, DUR, EASE, SCENE_VARIANTS, SPRING } from "./motion";
 import { Face, type FaceMode } from "./face/Face";
 import type { Expression } from "./face/expressions";
 import { expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
 import { buildTimeline, type Entry } from "./meds/timeline";
-import { CalendarScene, CallScene, GiveScene, MealScene, NotCollectedScene, PickupScene, RotateScene, SpecialScene, ThanksScene, TimesScene, WhatScene } from "./scenes/iso";
+import { MotionCard } from "./cards/MotionCard";
+import { RecipeCard } from "./cards/RecipeCard";
+import { SAY } from "./audio/phrases";
+import type { Step } from "./meds/steps";
+import type { TimeOfDay, WorldPhase } from "./world3d/World3D";
+import { AllergyCard, IdentifyPanel, SummaryPanel } from "./present/Panels";
+import { newReport, reportFrame, type HmiReport } from "./present/report";
+import { RobotStatus } from "./status/RobotStatus";
+import { NurseHotspot } from "./nurse/NurseMode";
+import type { ScanMethod } from "./identity/WristbandScan";
+
+// three.js dimuat terpisah (chunk sendiri) agar layar wajah tetap cepat tampil.
+const World3D = lazy(() => import("./world3d/World3D"));
 
 /** Batas tampilan (robot punya timeout sendiri): pengingat lembut 60 dtk, batas 120 dtk. */
 export const PICKUP_REMINDER_MS = 60_000;
@@ -12,35 +27,58 @@ export const PICKUP_TIMEOUT_MS = 120_000;
 export interface StageProps {
   hmi: HmiState;
   mode: FaceMode;
+  blinkEverySec?: number;
+  voice?: VoiceApi;
   gaze?: { x: number; y: number };
   reduced: boolean;
+  /** Siang/malam kamar 3D: auto = jam tablet. */
+  timeOfDay?: TimeOfDay;
   override?: Expression | null;
+  /** Jumlah lambaian dari kamera (naik 1 tiap lambaian). Saat jeda tanya, lambaian = minta panggil dokter. */
+  waves?: number;
+  onCallRequest?: () => void;
+  /** Panggilan sedang berjalan: presentasi ditahan di langkah sekarang. */
+  paused?: boolean;
   /** Kirim frame ke robot (PRESENT_DONE dll). */
   onSend: (code: string, data?: Record<string, unknown>) => void;
+  /** Dipanggil saat layar mulai/berhenti menunggu scan gelang (dipakai demo simulator untuk scan otomatis). */
+  onScanWait?: (waiting: boolean) => void;
 }
 
-/** Jalankan garis waktu presentasi selama `active`; panggil onDone sekali saat selesai. */
-function usePresentation(active: boolean, timeline: Entry[], onDone: () => void) {
+/**
+ * Jalankan garis waktu presentasi selama `active`; panggil onDone sekali saat selesai.
+ * `goTo(i)` melompat ke entri i (Ulangi / Belum paham / mode perawat / jawaban cek pemahaman).
+ * Selama `busy` (robot bicara, panggilan, atau langkah yang DITAHAN seperti scan gelang) garis waktu menunggu.
+ */
+export function usePresentation(active: boolean, timeline: Entry[], onDone: () => void, busy: { current: boolean }) {
   const [idx, setIdx] = useState(0);
+  const [jump, setJump] = useState({ to: 0, n: 0 });
   const doneRef = useRef(false);
   const cb = useRef(onDone);
   cb.current = onDone;
   useEffect(() => {
-    setIdx(0);
-    if (!active) { doneRef.current = false; return; }
-    let i = 0;
+    if (!active) { doneRef.current = false; setIdx(0); setJump((j) => (j.to === 0 ? j : { to: 0, n: j.n + 1 })); return; }
+    let i = Math.min(jump.to, timeline.length - 1);
+    setIdx(i);
     let t: ReturnType<typeof setTimeout>;
     const next = () => {
-      if (timeline[i].kind === "done") {
-        if (!doneRef.current) { doneRef.current = true; cb.current(); }
-        return;
-      }
-      t = setTimeout(() => { i += 1; setIdx(i); next(); }, timeline[i].ms);
+      // minimal `ms`; bila robot masih bicara / langkah ditahan, tunggu sampai selesai + jeda napas (tempo tidak terburu-buru).
+      // Langkah terakhir ("Sudah jelas? Terima kasih") juga ditunggu sampai selesai diucapkan, baru PRESENT_DONE → robot berputar.
+      const advance = () => {
+        if (timeline[i].kind === "done") { if (!doneRef.current) { doneRef.current = true; cb.current(); } return; }
+        i += 1; setIdx(i); next();
+      };
+      // jeda napas setelah suara selesai (dicek dua kali); penutup lebih singkat agar robot segera berputar
+      const breath = timeline[i].kind === "done" ? 350 : 700;
+      const waitVoice = (calm: number) => { t = setTimeout(() => (busy.current ? waitVoice(0) : calm > 0 ? advance() : waitVoice(breath)), busy.current ? 200 : calm || breath); };
+      t = setTimeout(() => (busy.current ? waitVoice(0) : advance()), timeline[i].ms);
     };
     next();
     return () => clearTimeout(t);
-  }, [active, timeline]);
-  return timeline[Math.min(idx, timeline.length - 1)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, timeline, jump]);
+  const goTo = useCallback((to: number) => setJump((j) => ({ to: Math.max(0, to), n: j.n + 1 })), []);
+  return { entry: timeline[Math.min(idx, timeline.length - 1)], idx, goTo, jumpN: jump.n };
 }
 
 function useNow(active: boolean) {
@@ -58,77 +96,193 @@ function Ring({ fraction, label }: { fraction: number; label: string }) {
   return (
     <svg viewBox="0 0 90 90" className="ring" role="img" aria-label={label}>
       <circle cx={45} cy={45} r={r} fill="none" stroke="#1f2733" strokeWidth={9} />
-      <circle cx={45} cy={45} r={r} fill="none" stroke={fraction > 0.5 ? "#F59E0B" : "#22D3EE"} strokeWidth={9} strokeLinecap="round"
-        strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(1, Math.max(0, fraction)))} transform="rotate(-90 45 45)" />
+      <motion.circle cx={45} cy={45} r={r} fill="none" strokeWidth={9} strokeLinecap="round"
+        strokeDasharray={c} initial={false} animate={{ strokeDashoffset: c * (1 - Math.min(1, Math.max(0, fraction))), stroke: fraction > 0.5 ? "#F59E0B" : "#22D3EE" }}
+        transition={{ duration: DUR.ringTick, ease: "linear" }} transform="rotate(-90 45 45)" />
     </svg>
   );
 }
 
-interface View { scene: ReactNode | null; caption: string; sub?: string; expr: Expression; dots?: { n: number; i: number }; ring?: { fraction: number; label: string } }
+interface View { panel?: "identify" | "allergy" | "summary"; phase?: WorldPhase; step?: Step; caption: string; sub?: string; expr: Expression; dots?: { n: number; i: number }; ring?: { fraction: number; label: string } }
 
-export function Stage({ hmi, mode, gaze, reduced, override, onSend }: StageProps) {
+export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override, onSend, waves = 0, onCallRequest, paused = false, timeOfDay = "auto", onScanWait }: StageProps) {
   const presenting = hmi.state === "ARRIVED" || hmi.state === "PRESENTING";
   const timeline = useMemo(() => buildTimeline(hmi.brief), [hmi.brief]);
-  const entry = usePresentation(presenting, timeline, () => onSend("PRESENT_DONE", { sequence: hmi.sequence ?? 1 }));
-  const now = useNow(hmi.state === "WAITING_PICKUP");
+  const busy = useRef(false);
+  const report = useRef<HmiReport | null>(null);
+  const [idStatus, setIdStatus] = useState<"waiting" | "retry" | "blocked" | "ok">("waiting");
+  // satu laporan + status gelang per tujuan (BRIEF baru / mulai menjelaskan)
+  useEffect(() => {
+    if (!presenting) return;
+    report.current = newReport(hmi.sequence ?? 1, !!hmi.brief?.patient);
+    setIdStatus(hmi.brief?.patient ? "waiting" : "ok");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presenting, hmi.brief]);
+  const finish = () => {
+    onSend("PRESENT_DONE", { sequence: hmi.sequence ?? 1 });
+    if (report.current) onSend("HMI_REPORT", reportFrame({ ...report.current, presentDoneAt: new Date().toISOString() }));
+  };
+  const { entry, goTo, jumpN } = usePresentation(presenting, timeline, finish, busy);
+  // langkah DITAHAN: scan gelang sampai cocok (atau perawat melewati)
+  const held = presenting && entry.kind === "identify" && idStatus !== "ok";
+  busy.current = !!voice?.speaking || paused || held;
+  const scanCb = useRef(onScanWait);
+  scanCb.current = onScanWait;
+  useEffect(() => { scanCb.current?.(held); }, [held]);
+  useEffect(() => {
+    const r = report.current;
+    if (!r || !presenting) return;
+    if (entry.kind === "allergy") r.allergyShown = true;
+  }, [entry, presenting]);
+  const onScan = (v: "match" | "mismatch", method: ScanMethod) => {
+    const r = report.current;
+    if (v === "match") {
+      setIdStatus("ok");
+      if (r) r.identity = { ...r.identity, verified: true, method };
+      voice?.speak(SAY.identified);
+      return;
+    }
+    const mism = (r ? ++r.identity.mismatches : 1);
+    setIdStatus(mism >= 2 ? "blocked" : "retry");
+    voice?.speak(mism >= 2 ? SAY.identifyWrong : SAY.identifyRetry);
+  };
+  const asking = presenting && entry.kind === "ask";
+  const now = useNow(hmi.state === "WAITING_PICKUP" || asking);
+  const askStart = useRef(0);
+  useEffect(() => { if (asking) askStart.current = Date.now(); }, [asking]);
+  // lambaian saat jeda tanya → minta panggil dokter (sekali per jeda)
+  const lastWaves = useRef(waves);
+  useEffect(() => {
+    if (waves === lastWaves.current) return;
+    lastWaves.current = waves;
+    if (asking && !paused) { if (report.current) report.current.doctorCalled = true; onCallRequest?.(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waves]);
   const showData = shouldShowPatientData(hmi.state);
   const r = reduced;
+
+  // Suara: satu kalimat per perubahan layar (selaras dengan teks di layar dan data SIMRS).
+  const entryIdx = timeline.indexOf(entry);
+  // semua langkah obat yang sedang dijelaskan → satu kartu Remotion yang bertahan selama obat itu (bukan satu kartu per langkah)
+  const recipe = useMemo(() => {
+    if (entry.kind !== "step") return null;
+    const steps = timeline.flatMap((e) => (e.kind === "step" && e.itemIndex === entry.itemIndex ? [e.step] : []));
+    return { item: entry.itemIndex, steps, index: entry.stepIndex };
+  }, [timeline, entry]);
+  const elapsedPickup = hmi.state === "WAITING_PICKUP" ? now - hmi.since : 0;
+  const speech = ((): { key: string; text: string; chime?: boolean } | null => {
+    switch (hmi.state) {
+      case "ARRIVED": case "PRESENTING": return { key: `P${entryIdx}-${jumpN}`, text: entry.say, chime: entry.kind === "greet" };
+      case "IN_CALL": return { key: "IN_CALL", text: SAY.calling };
+      case "ROTATING": return { key: "ROTATING", text: SAY.rotating };
+      case "WAITING_PICKUP": return elapsedPickup >= PICKUP_REMINDER_MS ? { key: "PICK2", text: SAY.pickupReminder } : { key: "PICK1", text: SAY.pickup, chime: true };
+      case "COLLECTED": return { key: "COLLECTED", text: SAY.thanks };
+      case "NOT_COLLECTED": return { key: "NOT_COLLECTED", text: SAY.notCollected };
+      default: return null;
+    }
+  })();
+  useEffect(() => {
+    if (!voice) return;
+    if (!speech) { voice.cancel(); return; }
+    if (speech.chime) voice.chime();
+    const id = setTimeout(() => voice.speak(speech.text), speech.chime ? 420 : 120);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speech?.key, voice?.supported]);
 
   const view: View = (() => {
     switch (hmi.state) {
       case "ARRIVED":
       case "PRESENTING": {
-        if (entry.kind === "greet") return { scene: <GiveScene reduced={r} />, caption: "Obat Anda sudah tiba", sub: "Mohon perhatikan cara memakainya", expr: "greeting" };
-        if (entry.kind === "done") return { scene: null, caption: "Sudah jelas? Terima kasih", sub: "Robot akan berputar. Mohon beri ruang.", expr: "happy" };
+        if (entry.kind === "greet") return { phase: "arrive", caption: "Obat Anda sudah tiba", sub: "Mohon perhatikan cara memakainya", expr: "greeting" };
+        if (entry.kind === "ask") return {
+          phase: "arrive", caption: "Ada pertanyaan untuk dokter?", sub: "Lambaikan tangan untuk memanggil dokter", expr: "eager",
+          ring: { fraction: Math.min(1, (now - askStart.current) / entry.ms), label: "Sisa waktu menjawab" },
+        };
+        if (entry.kind === "done") return { phase: "done", caption: "Sudah jelas? Terima kasih", sub: "Robot akan berputar. Mohon beri ruang.", expr: "happy" };
+        if (entry.kind === "identify") return { phase: "arrive", caption: idStatus === "ok" ? "Gelang cocok" : "Tunjukkan gelang Anda", sub: "Memastikan obat ini untuk Anda", expr: idStatus === "blocked" ? "concerned" : idStatus === "ok" ? "happy" : "eager", panel: "identify" };
+        if (entry.kind === "allergy") return { phase: "arrive", caption: "Perhatian: catatan alergi", sub: "Dari rekam medis Anda", expr: "concerned", panel: "allergy" };
+        if (entry.kind === "summary") return { phase: "done", caption: "Jadwal obat Anda", sub: hmi.brief?.scheduleUrl ? "Keluarga bisa memindai QR untuk menyimpan jadwal" : undefined, expr: "friendly", panel: "summary" };
         const s = entry.step;
-        const scene =
-          s.kind === "what" ? <WhatScene amount={s.amount ?? 1} unit={s.unit ?? ""} route={s.route ?? "ORAL"} reduced={r} />
-          : s.kind === "times" ? <TimesScene times={s.times ?? 1} reduced={r} />
-          : s.kind === "meal" ? <MealScene timing={s.meal ?? "ANYTIME"} reduced={r} />
-          : s.kind === "duration" ? <CalendarScene days={s.days ?? 1} reduced={r} />
-          : s.kind === "special" ? <SpecialScene handling={s.handling ?? "NONE"} reduced={r} />
-          : null;
         return {
-          scene, caption: s.caption,
+          phase: "explain", step: s, caption: s.caption,
           sub: showData ? `Obat ${entry.itemIndex + 1} dari ${entry.itemCount}: ${entry.itemName}` : undefined,
           expr: "friendly", dots: { n: entry.stepCount, i: entry.stepIndex },
         };
       }
-      case "IN_CALL": return { scene: <CallScene reduced={r} />, caption: "Menelepon dokter…", sub: "Mohon tunggu sebentar", expr: "calling" };
-      case "ROTATING": return { scene: <RotateScene reduced={r} />, caption: "Robot berputar", sub: "Tempat obat ada di belakang. Mohon beri ruang.", expr: "turning" };
+      case "IN_CALL": return { phase: "call", caption: "Menelepon dokter…", sub: "Mohon tunggu sebentar", expr: "calling" };
+      case "ROTATING": return { phase: "rotate", caption: "Robot berputar", sub: "Tempat obat ada di belakang. Mohon beri ruang.", expr: "turning" };
       case "WAITING_PICKUP": {
         const elapsed = now - hmi.since;
         return {
-          scene: <PickupScene reduced={r} />,
+          phase: "pickup",
           caption: elapsed >= PICKUP_REMINDER_MS ? "Mohon ambil obat Anda" : "Silakan ambil obat Anda",
           sub: "Obat ada di tempat obat, di belakang robot",
           expr: "waiting", ring: { fraction: elapsed / PICKUP_TIMEOUT_MS, label: "Sisa waktu mengambil obat" },
         };
       }
-      case "COLLECTED": return { scene: <ThanksScene reduced={r} />, caption: "Terima kasih", sub: "Cepat sembuh", expr: "happy" };
-      case "NOT_COLLECTED": return { scene: <NotCollectedScene reduced={r} />, caption: "Obat tidak diambil", sub: "Perawat akan datang membantu Anda", expr: "sad" };
-      default: return { scene: null, caption: "", expr: expressionFor(hmi.state) };
+      case "COLLECTED": return { phase: "thanks", caption: "Terima kasih", sub: "Cepat sembuh", expr: "happy" };
+      case "NOT_COLLECTED": return { phase: "notCollected", caption: "Obat tidak diambil", sub: "Perawat akan datang membantu Anda", expr: "sad" };
+      default: return { caption: "", expr: expressionFor(hmi.state) };
     }
   })();
 
+  const sceneKey = hmi.state === "ARRIVED" || hmi.state === "PRESENTING" ? (recipe ? `item${recipe.item}` : `p${entryIdx}`) : hmi.state;
   const expression = override ?? view.expr;
-  const hasPanel = !override && (view.scene !== null || view.caption !== "");
+  const hasPanel = !override && (view.phase !== undefined || view.caption !== "");
 
+  // B2 "portal": wajah penuh layar → mata membuka portal (lingkaran membesar dari titik mata) ke adegan layar penuh,
+  // wajah menyusut jadi gelembung di pojok; saat adegan selesai portal menutup kembali ke gelembung.
   return (
-    <div className={`stage-root ${hasPanel ? "split" : "full"}`}>
-      <div className="faceBox"><Face mode={mode} expression={expression} gaze={gaze} reducedMotion={reduced} /></div>
-      {hasPanel && (
-        <div className="sceneBox" aria-live="polite">
-          {view.scene && <div className="sceneArt">{view.scene}{view.ring && <Ring fraction={view.ring.fraction} label={view.ring.label} />}</div>}
-          <div className="caption">{view.caption}</div>
-          {view.sub && <div className="sub">{view.sub}</div>}
-          {view.dots && (
-            <div className="dots" aria-hidden="true">
-              {Array.from({ length: view.dots.n }, (_, i) => <span key={i} className={i === view.dots!.i ? "on" : ""} />)}
+    <div className="stage-root cinema">
+      <AnimatePresence>
+        {hasPanel && (
+          <motion.div key="portal" className="portal" aria-live="polite"
+            initial={r ? { opacity: 0 } : { clipPath: "circle(0% at 50% 46%)" }}
+            animate={r ? { opacity: 1 } : { clipPath: "circle(150% at 50% 46%)", transition: { duration: DUR.portalOpen, delay: DELAY.portalOpen, ease: EASE.inOut } }}
+            exit={r ? { opacity: 0 } : { clipPath: "circle(0% at 14% 13%)", transition: { duration: DUR.portalClose, ease: EASE.inOut } }}>
+            {view.phase && <div className="world3d"><Suspense fallback={null}><World3D phase={view.phase} reduced={r} timeOfDay={timeOfDay} /></Suspense></div>}
+            <AnimatePresence>{view.step && <motion.div key="scrim" className="stepScrim" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: DUR.slow, ease: EASE.out } }} exit={{ opacity: 0, transition: { duration: DUR.base, ease: EASE.in } }} />}</AnimatePresence>
+            <AnimatePresence mode="wait" initial={false}>
+              {view.step && (
+                <motion.div key={sceneKey} className="sceneShot card3d" variants={SCENE_VARIANTS} initial="initial" animate="animate" exit="exit">{recipe ? <RecipeCard steps={recipe.steps} index={recipe.index} reduced={r} /> : <MotionCard step={view.step} reduced={r} />}</motion.div>
+              )}
+            </AnimatePresence>
+            {showData && view.panel === "identify" && hmi.brief?.patient && <IdentifyPanel mrnHash={hmi.brief.patient.mrnHash} initials={hmi.brief.patient.initials} status={idStatus} onResult={onScan} />}
+            {showData && view.panel === "allergy" && entry.kind === "allergy" && <AllergyCard allergies={entry.allergies} />}
+            {showData && view.panel === "summary" && hmi.brief && <SummaryPanel brief={hmi.brief} onQrShown={() => { if (report.current) report.current.scheduleQrShown = true; }} />}
+            {view.ring && <Ring fraction={view.ring.fraction} label={view.ring.label} />}
+            <div className="lower3rd">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div key={view.caption} className="caption" aria-label={view.caption} variants={CAPTION_WORDS} initial="initial" animate="animate" exit="exit" style={{ perspective: 600 }}>
+                  {view.caption.split(" ").map((w, i) => (
+                    <motion.span key={i} aria-hidden="true" variants={CAPTION_WORD} style={{ display: "inline-block", whiteSpace: "pre" }}>{w}{" "}</motion.span>
+                  ))}
+                </motion.div>
+              </AnimatePresence>
+              {view.sub && <div className="sub">{view.sub}</div>}
+              {view.dots && (
+                <div className="dots" aria-hidden="true">
+                  {Array.from({ length: view.dots.n }, (_, i) => (
+                    <motion.span key={i} initial={false} animate={{ scale: i === view.dots!.i ? 1.5 : 1, backgroundColor: i === view.dots!.i ? "#22d3ee" : "#2a3544" }} transition={SPRING.pop} />
+                  ))}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <motion.div layout className={`faceBox${hasPanel ? " bubble" : ""}`}
+        transition={{ layout: r ? { duration: 0 } : { ...SPRING.portal, delay: hasPanel ? DELAY.faceShrink : DELAY.faceGrow } }}>
+        <Face mode={mode} expression={expression} gaze={gaze} reducedMotion={reduced} blinkEverySec={blinkEverySec} speaking={voice?.speaking} />
+      </motion.div>
+      <RobotStatus hmi={hmi} reduced={r} />
+      <NurseHotspot hmi={hmi} actions={{
+        overrideIdentity: () => { setIdStatus("ok"); if (report.current) report.current.identity = { ...report.current.identity, verified: true, method: "nurse_override" }; },
+        replayAll: () => goTo(0),
+        callDoctor: onCallRequest ? () => { if (report.current) report.current.doctorCalled = true; onCallRequest(); } : undefined,
+        confirmHandedOver: () => onSend("PICKUP_CONFIRM", { sequence: hmi.sequence ?? 1 }),
+      }} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { TargetAndTransition, Transition } from "framer-motion";
 import type { ReactNode } from "react";
+import { EASE } from "../motion";
 
 /** Palet dan primitif adegan (flat, kontras tinggi, cocok untuk semua umur). Semua adegan 400×300. */
 export const C = {
@@ -11,7 +12,7 @@ export interface SceneProps { reduced?: boolean }
 
 /** Loop animasi; reduced-motion = keadaan statis (tanpa animasi). */
 export function loop(reduced: boolean | undefined, animate: TargetAndTransition, duration = 2.4, extra: Transition = {}): { animate: TargetAndTransition; transition: Transition } {
-  return reduced ? { animate: {}, transition: {} } : { animate, transition: { duration, repeat: Infinity, ease: "easeInOut", ...extra } };
+  return reduced ? { animate: {}, transition: {} } : { animate, transition: { duration, repeat: Infinity, ease: EASE.inOut, ...extra } };
 }
 
 export function SceneSvg({ children, label }: { children: ReactNode; label: string }) {
@@ -22,7 +23,8 @@ export function SceneSvg({ children, label }: { children: ReactNode; label: stri
   );
 }
 
-export type PillKind = "tablet" | "capsule" | "vial" | "drop" | "tube" | "puff";
+export type PillKind = "tablet" | "capsule" | "vial" | "drop" | "tube" | "puff" | "ampul" | "bag";
+export interface PillColors { a: string; b: string }
 
 export function pillKindFor(unit: string): PillKind {
   const u = unit.toLowerCase();
@@ -34,16 +36,33 @@ export function pillKindFor(unit: string): PillKind {
   return "tablet";
 }
 
+/** Wujud obat menurut NAMA (data SIMRS) lalu satuan: kapsul/tablet berwarna, vial, ampul, kantong infus. */
+export function drugLook(name: string | undefined, unit: string): { kind: PillKind; colors: PillColors } {
+  const n = (name ?? "").toLowerCase();
+  if (/infus|saline|nacl|ringer/.test(n)) return { kind: "bag", colors: { a: "#BAE6FD", b: "#38BDF8" } };
+  if (/morfin|morphine|ampul/.test(n) || /ampul/.test(unit.toLowerCase())) return { kind: "ampul", colors: { a: "#E0F2FE", b: "#EF4444" } };
+  if (/insulin|vial/.test(n)) return { kind: "vial", colors: { a: "#BAE6FD", b: "#22D3EE" } };
+  if (/amoxi/.test(n)) return { kind: "capsule", colors: { a: "#F8FAFC", b: "#DC2626" } };
+  if (/omepra/.test(n)) return { kind: "capsule", colors: { a: "#C4B5FD", b: "#F9A8D4" } };
+  if (/chlorphen|ctm/.test(n)) return { kind: "tablet", colors: { a: "#FDE047", b: "#CA8A04" } };
+  return { kind: pillKindFor(unit), colors: { a: "#F8FAFC", b: "#D7263D" } };
+}
+
 /** Satu butir obat di (x,y). frac<1 = potongan (½, ¼): hanya sebagian lebar yang digambar. */
-export function Pill({ x, y, kind = "tablet", frac = 1, scale = 1 }: { x: number; y: number; kind?: PillKind; frac?: number; scale?: number }) {
+export function Pill({ x, y, kind = "tablet", frac = 1, scale = 1, colors }: { x: number; y: number; kind?: PillKind; frac?: number; scale?: number; colors?: PillColors }) {
+  const ca = colors?.a ?? C.white, cb = colors?.b ?? C.red;
   const id = `pc-${Math.round(x)}-${Math.round(y)}-${kind}`;
   const clip = <clipPath id={id}><rect x={-30} y={-30} width={60 * frac} height={60} /></clipPath>;
   const body = (() => {
     switch (kind) {
       case "capsule":
-        return (<><rect x={-26} y={-12} width={52} height={24} rx={12} fill={C.white} /><path d="M0 -12 H14 A12 12 0 0 1 14 12 H0 Z" fill={C.red} /></>);
+        return (<><rect x={-26} y={-12} width={52} height={24} rx={12} fill={ca} /><path d="M0 -12 H14 A12 12 0 0 1 14 12 H0 Z" fill={cb} /><rect x={-20} y={-8} width={14} height={4} rx={2} fill="#fff" opacity={0.45} /></>);
       case "vial":
-        return (<><rect x={-12} y={-24} width={24} height={44} rx={6} fill={C.water} /><rect x={-9} y={-30} width={18} height={9} rx={3} fill={C.metal} /><rect x={-12} y={-4} width={24} height={9} fill={C.white} opacity={0.8} /></>);
+        return (<><rect x={-12} y={-24} width={24} height={44} rx={6} fill={ca} /><rect x={-9} y={-30} width={18} height={9} rx={3} fill={C.metal} /><rect x={-12} y={-4} width={24} height={11} fill={cb} opacity={0.85} /></>);
+      case "ampul":
+        return (<><path d="M-9 -20 H9 L9 4 Q9 18 0 22 Q-9 18 -9 4 Z" fill={ca} stroke="#fff" strokeWidth={2} opacity={0.95} /><rect x={-4} y={-32} width={8} height={14} rx={2} fill={ca} stroke="#fff" strokeWidth={2} /><rect x={-9} y={-6} width={18} height={8} fill={cb} /></>);
+      case "bag":
+        return (<><path d="M-18 -24 H18 L22 20 Q0 28 -22 20 Z" fill={ca} stroke="#fff" strokeWidth={2.4} /><path d="M-20 4 H20 L22 20 Q0 28 -22 20 Z" fill={cb} opacity={0.7} /><rect x={-5} y={-34} width={10} height={10} rx={3} fill={C.metal} /><circle cx={0} cy={-30} r={2} fill="#fff" /></>);
       case "drop":
         return <path d="M0 -26 Q-20 2 0 22 Q20 2 0 -26 Z" fill={C.water} />;
       case "tube":
@@ -51,7 +70,7 @@ export function Pill({ x, y, kind = "tablet", frac = 1, scale = 1 }: { x: number
       case "puff":
         return (<><rect x={-10} y={-26} width={22} height={34} rx={5} fill={C.cyan} /><rect x={-4} y={8} width={34} height={14} rx={5} fill={C.white} /></>);
       default:
-        return (<><rect x={-22} y={-22} width={44} height={44} rx={22} fill={C.white} /><rect x={-22} y={-2} width={44} height={4} fill={C.metal} opacity={0.7} /></>);
+        return (<><rect x={-22} y={-22} width={44} height={44} rx={22} fill={ca} /><rect x={-22} y={-2} width={44} height={4} fill={cb === C.red ? C.metal : cb} opacity={0.7} /><ellipse cx={-8} cy={-10} rx={6} ry={3.4} fill="#fff" opacity={0.5} /></>);
     }
   })();
   return (

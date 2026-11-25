@@ -1,0 +1,11 @@
+Mohon tunjukkan gelang Anda ke kamera robot. <break time="1.5s" />
+Gelang belum cocok. <break time="1.5s" />
+Mohon tunjukkan gelang Anda sekali lagi. <break time="1.5s" />
+Maaf, gelang ini bukan untuk obat ini. <break time="1.5s" />
+Perawat akan membantu. <break time="1.5s" />
+Terima kasih, gelang sudah cocok. <break time="1.5s" />
+Ini jadwal obat Anda. <break time="1.5s" />
+Keluarga bisa memindai kode QR untuk menyimpannya. <break time="1.5s" />
+Mohon diingat, ya. <break time="1.5s" />
+Perhatian. <break time="1.5s" />
+Bila ragu dengan obat ini, panggil perawat.

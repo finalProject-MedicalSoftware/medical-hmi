@@ -1,4 +1,5 @@
 import { motion, AnimatePresence, type TargetAndTransition, type Transition } from "framer-motion";
+import { DUR, EASE, LOOP, SPRING } from "../motion";
 import { EXPRESSIONS, EMOJI, type Accent, type Expression, type FaceParams, type Mouth } from "./expressions";
 import { COLORS } from "./palette";
 
@@ -13,6 +14,8 @@ interface Props {
   expression: Expression;
   gaze?: { x: number; y: number };
   blink?: boolean;
+  browTwitch?: number;
+  speaking?: boolean;
   reducedMotion?: boolean;
 }
 
@@ -49,8 +52,8 @@ const arcPath = (cx: number, cy: number, w: number) => `M ${cx - w / 2 - 4} ${cy
 const heartPath = (cx: number, cy: number) =>
   `M ${cx} ${cy + 24} C ${cx - 38} ${cy} ${cx - 22} ${cy - 32} ${cx} ${cy - 11} C ${cx + 22} ${cy - 32} ${cx + 38} ${cy} ${cx} ${cy + 24} Z`;
 
-function browPath(cx: number, cy: number, p: FaceParams, side: Side, h: number, blink: boolean): string {
-  const y = cy - h / 2 - p.brow.y + (blink ? 2 : 0);
+function browPath(cx: number, cy: number, p: FaceParams, side: Side, h: number, blink: boolean, twitch = 0): string {
+  const y = cy - h / 2 - p.brow.y + (blink ? 2 : 0) - twitch;
   const x1 = cx - p.w / 2 - 3, x2 = cx + p.w / 2 + 3;
   const t = p.brow.tilt / 2;
   const [y1, y2] = side === -1 ? [y - t, y + t] : [y + t, y - t];
@@ -59,6 +62,7 @@ function browPath(cx: number, cy: number, p: FaceParams, side: Side, h: number, 
 
 const MOUTH: Record<Mouth, string> = {
   none: "M 112 132 L 128 132",
+  smile: "M 106 130 Q 120 142 134 130",
   flat: "M 108 132 L 132 132",
   wave: "M 104 133 q 8 -8 16 0 t 16 0",
   o: "M 114 130 a 6 6 0 1 0 12 0 a 6 6 0 1 0 -12 0",
@@ -68,7 +72,7 @@ const MOUTH: Record<Mouth, string> = {
 export function Accents({ accent, reduced }: { accent: Accent; reduced: boolean }) {
   const fade = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } };
   const loop = (a: TargetAndTransition, d = 2.4, extra: Transition = {}): { animate: TargetAndTransition; transition: Transition } =>
-    reduced ? { animate: {}, transition: {} } : { animate: a, transition: { duration: d, repeat: Infinity, ease: "easeInOut", ...extra } };
+    reduced ? { animate: {}, transition: {} } : { animate: a, transition: { duration: d, repeat: Infinity, ease: EASE.inOut, ...extra } };
   switch (accent) {
     case "blush":
       return (
@@ -96,7 +100,15 @@ export function Accents({ accent, reduced }: { accent: Accent; reduced: boolean 
         </motion.g>
       );
     case "ring":
-      return <motion.circle key="ring" {...fade} cx={120} cy={144} r={6} fill="none" stroke={COLORS.cyan} strokeWidth={2.5} {...(reduced ? {} : { animate: { r: [6, 15], opacity: [0.9, 0] }, transition: { duration: 1.4, repeat: Infinity } })} />;
+      // gelombang "menelepon" di pojok kanan atas (skala, bukan atribut r: animasi r memicu r=undefined di SVG)
+      return (
+        <motion.g key="ring" {...fade} fill="none" stroke={COLORS.cyan} strokeWidth={3} strokeLinecap="round">
+          {[0, 1, 2].map((i) => (
+            <motion.path key={i} d={`M ${200 + i * 7} ${22 - i * 5} a ${10 + i * 7} ${10 + i * 7} 0 0 1 ${8 + i * 6} ${14 + i * 8}`}
+              {...(reduced ? {} : { animate: { opacity: [0.15, 1, 0.15] }, transition: { duration: LOOP.accent, repeat: Infinity, delay: i * LOOP.dotStep, ease: EASE.inOut } })} />
+          ))}
+        </motion.g>
+      );
     case "turn":
       return (
         <motion.g key="turn" {...fade} fill="none" stroke={COLORS.red} strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round">
@@ -117,11 +129,11 @@ export function Accents({ accent, reduced }: { accent: Accent; reduced: boolean 
   }
 }
 
-export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, reducedMotion = false }: Props) {
+export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, browTwitch = 0, reducedMotion = false }: Props) {
   const p = EXPRESSIONS[expression];
-  const spring: Transition = reducedMotion ? { duration: 0.12 } : { type: "spring", stiffness: 220, damping: 21, mass: 0.8 };
-  const quick: Transition = { duration: blink ? 0.07 : 0.14, ease: "easeOut" };
-  const gx = gaze.x * 7, gy = gaze.y * 5;
+  const spring: Transition = reducedMotion ? { duration: DUR.snap } : SPRING.eyes;
+  const servo: Transition = reducedMotion ? { duration: DUR.snap } : SPRING.faceServo;
+  const gx = gaze.x * 10, gy = gaze.y * 7;
 
   return (
     <svg viewBox="0 0 240 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label={EMOJI[expression]}
@@ -134,32 +146,36 @@ export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, red
       </defs>
       <rect width={240} height={160} fill={COLORS.screen} />
 
-      <motion.g animate={reducedMotion ? {} : { y: [0, -1.6, 0] }} transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut" }}>
+      <motion.g animate={reducedMotion ? {} : expression === "sleeping" ? { y: [0, 3.5, 0], opacity: [0.6, 1, 0.6] } : { y: [0, -1.6, 0], opacity: 1 }} transition={{ duration: expression === "sleeping" ? LOOP.sleepBreathe : LOOP.breatheEyes, repeat: Infinity, ease: EASE.inOut }}>
         <motion.g filter="url(#eye-glow)" style={{ transform: `translate(${expression === "turning" ? 0 : gx}px, ${expression === "turning" ? 0 : gy}px)`, transition: "transform 220ms ease-out" }}
-          {...(expression === "turning" && !reducedMotion ? { animate: { x: [-7, 7, -7] }, transition: { duration: 2.6, repeat: Infinity, ease: "easeInOut" } } : {})}>
+          {...(expression === "turning" && !reducedMotion ? { animate: { x: [-7, 7, -7] }, transition: { duration: LOOP.sweep, repeat: Infinity, ease: EASE.inOut } } : {})}>
           {([-1, 1] as const).map((side) => {
             const cx = CX + side * (p.gap / 2), cy = CY + p.dy;
+            const quick: Transition = { duration: blink ? DUR.blink : DUR.blinkOpen, ease: EASE.out };
             const h = eyeH(p, side, blink);
             return (
               <g key={side}>
                 <motion.path data-part="eye" initial={false} animate={{ d: pillPath(cx, cy, p, side, h), opacity: p.kind === "pill" ? 1 : 0 }} transition={blink ? quick : spring} fill={COLORS.eye} />
-                {p.kind === "pill" && !blink && !p.closed && (
-                  <ellipse cx={cx - p.w * 0.17 + gaze.x * 1.5} cy={cy - h / 2 + 9 + gaze.y} rx={3} ry={5} fill="#fff" opacity={0.95} />
+                {p.kind === "pill" && !p.closed && (
+                  <motion.ellipse initial={false} animate={{ cx: cx - p.w * 0.17 + gaze.x * 1.5, cy: cy - h / 2 + (blink ? 1.5 : 9) + gaze.y, ry: blink ? 0.4 : 5, rx: blink ? 2 : 3, opacity: blink ? 0 : 0.95 }}
+                    transition={blink ? quick : spring} fill="#fff" />
                 )}
                 <motion.path initial={false} animate={{ opacity: p.kind === "arc" ? 1 : 0 }} transition={quick} d={arcPath(cx, cy, p.w)} fill="none" stroke={COLORS.eye} strokeWidth={10} strokeLinecap="round" />
                 <motion.path initial={false} animate={{ opacity: p.kind === "heart" ? 1 : 0 }} transition={quick} d={heartPath(cx, cy)} fill={COLORS.red} stroke={COLORS.red} strokeWidth={5} strokeLinejoin="round" />
-                <motion.path initial={false} animate={{ d: browPath(cx, cy, p, side, h, blink), opacity: p.brow.show }} transition={spring}
+                <motion.path initial={false} animate={{ d: browPath(cx, cy, p, side, h, blink, browTwitch), opacity: p.brow.show }} transition={servo}
                   fill="none" stroke={COLORS.eye} strokeWidth={5.5} strokeLinecap="round" />
               </g>
             );
           })}
         </motion.g>
+        {(
         <AnimatePresence mode="wait">
           {p.mouth !== "none" && (
             <motion.path key={p.mouth} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} d={MOUTH[p.mouth]}
               fill="none" stroke={COLORS.eye} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" />
           )}
         </AnimatePresence>
+        )}
       </motion.g>
 
       {/* Tanpa AnimatePresence: animasi exit + pengulangan tak berujung tidak pernah selesai, elemen lama menempel. */}
