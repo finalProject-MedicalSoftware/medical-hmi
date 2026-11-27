@@ -1,13 +1,5 @@
-import { Suspense, lazy, useEffect, useState } from "react";
-import { type FaceMode } from "./face/Face";
-import { Simulator } from "./sim/Simulator";
-import { Stage } from "./Stage";
-import { useHmi } from "./useHmi";
-import { DEFAULT_CONFIG, type LinkConfig } from "./link/robotLink";
-import { EXPRESSION_NAMES, type Expression } from "./face/expressions";
-import { STATE_FRAMES } from "./sim/stateFrames";
-import { SAMPLE_BRIEF } from "./sim/demo";
-import type { RobotState } from "./states/machine";
+import { Suspense, lazy, useState } from "react";
+import { HmiApp } from "./app/HmiApp";
 
 import type { WorldPhase } from "./world3d/World3D";
 const World3D = lazy(() => import("./world3d/World3D"));
@@ -64,41 +56,16 @@ function ScenePreview() {
 const reducedPref = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 /**
- * `?view=face` = layar kiosk penuh (yang dilihat pasien).
- *   `&mode=care|eyes|robot3d`   mode wajah
- *   `&expr=<ekspresi>`   tahan satu ekspresi (uji visual)
- *   `&state=<STATE>`     paksa satu state + BRIEF contoh (QA visual layar, mis. PRESENTING)
- *   `&link=local&ws=ws://IP:8765&robot=TFRB5&ui=TFUI5`   tersambung ke WS lokal robot (tanpa token)
- * Tanpa `view` = simulator. Jalur gateway (butuh token) dikonfigurasi dari simulator, bukan URL.
+ * Tanpa `view` = aplikasi tablet (kiosk): wajah + presentasi, Mode Perawat → Pengaturan.
+ *   `?layout=sidebar`  Pengaturan ditambatkan di samping (pengembangan)
+ *   `?link=local&ws=ws://IP:8765&robot=TFRB5&ui=TFUI5`  sambungan QA (tidak disimpan)
+ *   `?state=<STATE>` / `?expr=<ekspresi>`  QA visual
+ * `?view=scene|char|glb` = pratinjau QA aset.
  */
 export function App() {
   const [reduced] = useState(reducedPref);
   if (params.get("view") === "scene") return <ScenePreview />;
   if (params.get("view") === "char") return <Suspense fallback={null}><CharPreview /></Suspense>;
   if (params.get("view") === "glb") return <Suspense fallback={null}><GlbPreview src={params.get("src") ?? ""} /></Suspense>;
-  if (params.get("view") === "face") return <Kiosk reduced={reduced} />;
-  return <Simulator reducedMotion={reduced} />;
-}
-
-function Kiosk({ reduced }: { reduced: boolean }) {
-  const mode: FaceMode = params.get("mode") === "eyes" ? "eyes" : "care";
-  const expr = params.get("expr") as Expression | null;
-  const cfg: LinkConfig = params.get("link") === "local"
-    ? { ...DEFAULT_CONFIG, mode: "local", url: params.get("ws") ?? "ws://localhost:8765", robotId: params.get("robot") ?? DEFAULT_CONFIG.robotId, uiId: params.get("ui") ?? DEFAULT_CONFIG.uiId }
-    : { ...DEFAULT_CONFIG, mode: "sim" };
-  const { hmi, connect, send, inject } = useHmi(cfg);
-  const forced = params.get("state") as RobotState | null;
-  useEffect(() => {
-    if (forced && STATE_FRAMES[forced]) { inject({ code: "BRIEF", data: SAMPLE_BRIEF }); inject(STATE_FRAMES[forced]); }
-  }, [forced, inject]);
-  // QA (dev saja): kirim frame robot dari konsol/puppeteer, mis. window.__hmiInject({ code: "INIT", data: {...} })
-  useEffect(() => { if (import.meta.env.DEV) (window as unknown as { __hmiInject?: typeof inject }).__hmiInject = inject; }, [inject]);
-  const [started, setStarted] = useState(false);
-  if (!started && cfg.mode === "local") { setStarted(true); queueMicrotask(() => connect(cfg)); }
-  return (
-    <div className="kiosk">
-      <Stage hmi={hmi} mode={mode} reduced={reduced} timeOfDay={(["auto", "day", "night"] as const).find((v) => v === params.get("tod")) ?? "auto"} override={expr && EXPRESSION_NAMES.includes(expr) ? expr : null}
-        onSend={(code, data) => { send(code, data); }} />
-    </div>
-  );
+  return <HmiApp reducedMotion={reduced} />;
 }

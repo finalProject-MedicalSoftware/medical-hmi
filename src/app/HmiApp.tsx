@@ -1,0 +1,198 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FaceMode } from "../face/Face";
+import type { Expression } from "../face/expressions";
+import { useVision } from "../vision/useVision";
+import type { RobotState } from "../states/machine";
+import { Stage } from "../Stage";
+import { useHmi } from "../useHmi";
+import { migrate, type LinkConfig } from "../link/config";
+import { CallOverlay } from "../call/CallOverlay";
+import { useCall, loadCallSettings, saveCallSettings, type CallSettings } from "../call/useCall";
+import { DEMO_STEPS, SAMPLE_BRIEF, SAMPLE_MRN } from "../sim/demo";
+import { CATALOG, buildBrief, defaultPick, type Pick } from "../sim/catalog";
+import { STATE_FRAMES } from "../sim/stateFrames";
+import { usePrefs } from "../prefs";
+import { useVoice } from "../audio/useVoice";
+import { commandCue, playSfx, STATE_CUE, type Cue } from "../audio/sfx";
+import { keepScreenOn, setDeviceBrightness } from "../native";
+import { Settings, type SectionId } from "../settings/Settings";
+import type { SettingsCtx } from "../settings/context";
+
+const VERSION = "0.2.0";
+const params = new URLSearchParams(window.location.search);
+
+/** Simulasi scanner genggam mode keyboard (HID): kirim karakter beruntun cepat lalu Enter. */
+function typeScan(text: string) {
+  for (const ch of text) window.dispatchEvent(new KeyboardEvent("keydown", { key: ch }));
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+}
+
+/** QA: `?link=local&ws=ws://IP:8765&robot=TFRB5&ui=TFUI5` (atau link=gateway/usb) — tidak disimpan ke tablet. */
+function urlOverride(): LinkConfig | null {
+  const link = params.get("link");
+  if (!link || !["local", "gateway", "usb", "sim"].includes(link)) return null;
+  const base = migrate(JSON.parse(localStorage.getItem("nevo-hmi-link") ?? "{}"));
+  const ws = params.get("ws") ?? "";
+  return {
+    ...base, transport: link as LinkConfig["transport"],
+    ...(link === "local" && ws ? { localUrl: ws } : {}), ...(link === "gateway" && ws ? { gatewayUrl: ws } : {}),
+    ...(link === "usb" && params.get("port") ? { usbPort: Number(params.get("port")) } : {}),
+    robotId: params.get("robot") ?? base.robotId, uiId: params.get("ui") ?? base.uiId,
+  };
+}
+
+/**
+ * Aplikasi tablet (kiosk). Layar penuh = wajah robot + presentasi; Mode Perawat (tahan pojok kanan atas + PIN)
+ * membuka Pengaturan. `?layout=sidebar` menambatkan Pengaturan di samping layar untuk pengembangan.
+ * Bila tidak tersambung ke robot sungguhan, frame keluar ditanggapi robot simulasi (demo).
+ */
+export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
+  const docked = params.get("layout") === "sidebar";
+  const override = useMemo(urlOverride, []);
+  const hmi = useHmi({ override });
+  const { inject, subscribe, send } = hmi;
+  const [prefs, setPrefs] = usePrefs();
+  // QA: ?settings=<submenu> membuka Pengaturan langsung (tanpa Mode Perawat)
+  const [settingsOpen, setSettingsOpen] = useState(params.has("settings"));
+  const [mode, setModeState] = useState<FaceMode>(() => { try { return localStorage.getItem("nevo-hmi-face") === "eyes" ? "eyes" : "care"; } catch { return "care"; } });
+  const setMode = (m: FaceMode) => { setModeState(m); try { localStorage.setItem("nevo-hmi-face", m); } catch { /* abaikan */ } };
+  const [faceOverride, setFaceOverride] = useState<Expression | null>((params.get("expr") as Expression | null) ?? null);
+  const [visionOn, setVisionOnState] = useState<boolean>(() => { try { return localStorage.getItem("nevo-hmi-vision") === "1"; } catch { return false; } });
+  const setVisionOn = (v: boolean) => { setVisionOnState(v); try { localStorage.setItem("nevo-hmi-vision", v ? "1" : "0"); } catch { /* abaikan */ } };
+  const [callSettings, setCallSettingsState] = useState<CallSettings>(loadCallSettings);
+  const setCallSettings = (c: CallSettings) => { setCallSettingsState(c); saveCallSettings(c); };
+  const [picks, setPicks] = useState<Pick[]>(() => [defaultPick(CATALOG[0]), defaultPick(CATALOG[1])]);
+  const brief = useCallback(() => buildBrief(picks), [picks]);
+  const [demoRunning, setDemoRunning] = useState(false);
+  const [autoPickup, setAutoPickup] = useState(true);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const later = (ms: number, fn: () => void) => { timers.current.push(setTimeout(fn, ms)); };
+  const demoRef = useRef(false);
+  const setDemo = (v: boolean) => { demoRef.current = v; setDemoRunning(v); };
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  const note = useCallback((_t: string) => { /* log frame ada di useHmi (Diagnostik) */ }, []);
+  const push = useCallback((frame: unknown, _label: string) => { inject(frame); setFaceOverride(null); }, [inject]);
+  const call = useCall({ send: (c, d = {}) => send(c, d), inject, subscribe, settings: callSettings, note });
+
+  /** Robot simulasi: bereaksi terhadap frame dari HMI (hanya bila tidak ada robot sungguhan). */
+  const simulateRobot = useCallback((code: string) => {
+    if (code !== "PRESENT_DONE") return;
+    const ph = (phase: string) => ({ code: "PHASE", data: { sequence: 1, phase } });
+    later(1200, () => push(ph("ROTATING"), "PHASE ROTATING"));
+    later(9500, () => { push(ph("WAITING_PICKUP"), "PHASE WAITING_PICKUP"); if (!autoPickup) setDemo(false); });
+    if (autoPickup) {
+      later(19000, () => push(ph("COLLECTED"), "PHASE COLLECTED"));
+      later(25000, () => push({ code: "POSITION", data: { x: 0.4, y: 0.1, battery: 80 } }, "POSITION"));
+      later(31000, () => { push({ code: "PHASE", data: { phase: "IDLE" } }, "PHASE IDLE"); if (demoRef.current) setDemo(false); });
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoPickup, push]);
+
+  const sfxRef = useRef((_c: Cue | null) => {});
+  const onSend = useCallback((code: string, data: Record<string, unknown> = {}) => {
+    sfxRef.current(commandCue(code));
+    const real = send(code, data);
+    if (!real) simulateRobot(code);
+  }, [send, simulateRobot]);
+
+  const stopDemo = () => { timers.current.forEach(clearTimeout); timers.current = []; setDemo(false); };
+  const runDemo = () => {
+    stopDemo(); setDemo(true); setSettingsOpen(false);
+    push(STATE_FRAMES.IDLE, "reset demo");
+    DEMO_STEPS.forEach((st) => later(st.atMs, () => push(st.code === "BRIEF" ? { code: "BRIEF", data: { ...brief(), patient: SAMPLE_BRIEF.patient } } : st.frame, st.label)));
+  };
+  const onScanWait = useCallback((waiting: boolean) => {
+    if (!waiting || !demoRef.current) return;
+    later(3500, () => { if (demoRef.current) typeScan(SAMPLE_MRN); });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const forceState = (st: RobotState) => {
+    if (st === "LOW_BATTERY" || st === "ERROR") push(STATE_FRAMES.IDLE, "reset");
+    const f = STATE_FRAMES[st];
+    if (f) push(f, st);
+  };
+
+  // QA: ?state=<STATE> (BRIEF contoh + frame state), konsol dev: window.__hmiInject(frame)
+  useEffect(() => {
+    const forced = params.get("state") as RobotState | null;
+    if (forced && STATE_FRAMES[forced]) { inject({ code: "BRIEF", data: SAMPLE_BRIEF }); inject(STATE_FRAMES[forced]); }
+    if (import.meta.env.DEV) (window as unknown as { __hmiInject?: typeof inject }).__hmiInject = inject;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // henti darurat mengambil alih dari state apa pun (kontrak hmi.md §10.4): Pengaturan ditutup agar layar merah terlihat
+  useEffect(() => { if (hmi.hmi.state === "EMERGENCY_STOP") setSettingsOpen(false); }, [hmi.hmi.state]);
+
+  const vision = useVision(visionOn && call.call.phase === "idle", prefs.flipCamera, prefs.waveSensitivity);
+  const voice = useVoice({ enabled: prefs.voiceOn, volume: (prefs.volume / 100) * (prefs.voiceVolume / 100), rate: prefs.voiceRate });
+  // SFX: tiap state robot dan tiap perintah punya bunyi sendiri (audio/sfx.ts)
+  const sfxVol = prefs.sfxOn ? (prefs.volume / 100) * (prefs.sfxVolume / 100) : 0;
+  const sfx = useCallback((c: Cue | null) => { if (c) playSfx(c, sfxVol); }, [sfxVol]);
+  sfxRef.current = sfx;
+  const prevState = useRef(hmi.hmi.state);
+  useEffect(() => {
+    if (prevState.current === hmi.hmi.state) return;
+    prevState.current = hmi.hmi.state;
+    sfx(STATE_CUE[hmi.hmi.state]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hmi.hmi.state]);
+  const idleLike = hmi.hmi.state === "IDLE" || hmi.hmi.state === "SLEEPING";
+  const lastPresent = useRef(false);
+  useEffect(() => {
+    if (vision.present && !lastPresent.current && hmi.hmi.state === "SLEEPING") inject({ code: "READY", data: {} });
+    lastPresent.current = vision.present;
+  }, [vision.present, hmi.hmi.state, inject]);
+  const lastWaves = useRef(0);
+  const [fakeWaves, setFakeWaves] = useState(0);
+  useEffect(() => {
+    if (vision.waves === lastWaves.current) return;
+    lastWaves.current = vision.waves;
+    if (!idleLike) return;
+    inject({ code: "READY", data: {} }); setFaceOverride("greeting");
+    const id = setTimeout(() => setFaceOverride((o) => (o === "greeting" ? null : o)), 3500);
+    return () => clearTimeout(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vision.waves, idleLike, inject]);
+
+  const [nativeBright, setNativeBright] = useState(false);
+  useEffect(() => { void keepScreenOn(); }, []);
+  useEffect(() => { void setDeviceBrightness(prefs.brightness).then(setNativeBright); }, [prefs.brightness]);
+  const dimOpacity = nativeBright ? 0 : ((100 - prefs.brightness) / 100) * 0.85;
+  const [gaze, setGaze] = useState<{ x: number; y: number } | undefined>(undefined);
+  const onPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse") return;
+    const r = e.currentTarget.getBoundingClientRect();
+    setGaze({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: ((e.clientY - r.top) / r.height) * 2 - 1 });
+  };
+
+  const ctx: SettingsCtx = {
+    hmi, prefs, setPrefs, voice, sfx: (c: Cue) => playSfx(c, sfxVol),
+    vision: { on: visionOn, setOn: setVisionOn, status: vision.status, error: vision.error, present: vision.present, waves: vision.waves + fakeWaves, stream: vision.stream, nose: vision.nose, hand: vision.hand, simulateWave: () => setFakeWaves((n) => n + 1) },
+    call: { settings: callSettings, setSettings: setCallSettings, phase: call.call.phase, start: () => void call.start(), simulateIncoming: () => void call.simulateIncoming() },
+    face: { mode, setMode, override: faceOverride, setOverride: setFaceOverride },
+    dev: {
+      running: demoRunning, run: runDemo, stop: stopDemo, autoPickup, setAutoPickup, picks, setPicks,
+      sendBrief: () => push({ code: "BRIEF", data: brief() }, "BRIEF"), push, forceState, scan: typeScan, sampleMrn: SAMPLE_MRN,
+    },
+    version: VERSION,
+  };
+
+  const stageEl = (
+    <div className="stage" onPointerMove={onPointer} onPointerLeave={() => setGaze(undefined)}>
+      <Stage hmi={hmi.hmi} mode={mode} voice={voice} waves={vision.waves + fakeWaves} paused={call.call.phase !== "idle"}
+        onCallRequest={() => void call.start()} blinkEverySec={prefs.blinkEverySec} gaze={visionOn ? vision.gaze : gaze} reduced={reducedMotion}
+        timeOfDay={prefs.timeOfDay} override={faceOverride} onSend={onSend} onScanWait={onScanWait} onCue={sfx}
+        onOpenSettings={docked ? undefined : () => setSettingsOpen(true)} onLocalFrame={(f) => inject(f)} />
+      <CallOverlay reduced={reducedMotion} volume={(prefs.volume / 100) * (prefs.voiceVolume / 100)} call={call.call} local={call.local} remote={call.remote} error={call.error} onAccept={call.accept} onDecline={call.decline} onHangup={call.hangup} />
+    </div>
+  );
+
+  return (
+    <div className={docked ? "sim simDocked" : "kioskWrap"}>
+      {stageEl}
+      {docked ? <div className="simSettings"><Settings ctx={ctx} docked initial={(params.get("settings") || undefined) as SectionId | undefined} /></div> : settingsOpen && <Settings ctx={ctx} initial={(params.get("settings") || undefined) as SectionId | undefined} onClose={() => setSettingsOpen(false)} />}
+      <div className="dimmer" style={{ opacity: dimOpacity }} aria-hidden="true" />
+    </div>
+  );
+}
+

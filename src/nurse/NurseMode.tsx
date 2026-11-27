@@ -4,6 +4,9 @@ import { PinPad } from "../settings/PinPad";
 import { loadPrefs } from "../prefs";
 import type { HmiState } from "../states/machine";
 import { STATE_LABELS } from "../states/machine";
+import { Icon } from "../ui/Icon";
+
+const HOLD_MS = 2000;
 
 /**
  * Mode perawat di layar robot: tekan-tahan pojok kanan atas 2 detik → PIN → panel.
@@ -12,35 +15,51 @@ import { STATE_LABELS } from "../states/machine";
  * dari dev robotik (ditampilkan nonaktif dengan keterangan).
  */
 export interface NurseActions {
+  /** henti darurat sudah ditangani perawat → layar kembali (frame lokal, tidak dikirim ke robot) */
+  clearEstop?: () => void;
   overrideIdentity: () => void;
   replayAll: () => void;
   callDoctor?: () => void;
   confirmHandedOver: () => void;
 }
 
-export function NurseHotspot({ hmi, actions }: { hmi: HmiState; actions: NurseActions }) {
+export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; actions: NurseActions; onOpenSettings?: () => void }) {
   const [stage, setStage] = useState<"closed" | "pin" | "open">("closed");
+  const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const taps = useRef<number[]>([]);
+  const enter = () => { cancel(); taps.current = []; setStage(loadPrefs().pinEnabled ? "pin" : "open"); };
   // tablet: tahan lama dekat teks panel memicu seleksi/menu konteks → pointercancel. Tangkap pointer + cegah keduanya.
   const start = (e: React.PointerEvent<HTMLDivElement>) => {
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* abaikan */ }
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setStage("pin"), 2000);
+    setHolding(true);
+    timer.current = setTimeout(enter, HOLD_MS);
+    // cadangan: ketuk 5× dalam 2 detik
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < 2000), now];
+    if (taps.current.length >= 5) enter();
   };
-  const cancel = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
-  const pin = loadPrefs().pin;
+  const cancel = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; setHolding(false); };
+  const prefs = loadPrefs();
+  const pin = prefs.pin;
   const items = hmi.brief?.items ?? [];
   const act = (fn: () => void) => () => { fn(); setStage("closed"); };
   return (
     <>
-      <div className="nurseHotspot" aria-label="Mode perawat (tekan tahan 2 detik)" onPointerDown={start} onPointerUp={cancel} onPointerCancel={cancel} onContextMenu={(e) => e.preventDefault()} />
+      <div className="nurseHotspot" data-holding={holding ? "" : undefined} aria-label="Mode perawat (tekan tahan 2 detik atau ketuk 5 kali)" onPointerDown={start} onPointerUp={cancel} onPointerCancel={cancel} onContextMenu={(e) => e.preventDefault()}>
+        <svg className="nurseRing" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" /></svg>
+      </div>
       {stage === "pin" && <div className="nurseOverlay"><PinPad pin={pin} onSuccess={() => setStage("open")} onCancel={() => setStage("closed")} /></div>}
       {stage === "open" && (
         <div className="nurseOverlay">
           <motion.div className="nursePanel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
             <header>
               <div><p className="rsEyebrow">Mode perawat</p><h2>{STATE_LABELS[hmi.state]}{hmi.sequence ? ` · tujuan ${hmi.sequence}` : ""}</h2></div>
-              <button className="ghost" onClick={() => setStage("closed")}>Tutup</button>
+              <div className="nurseTopBtns">
+                {onOpenSettings && <button className="ghost settingsBtn" onClick={() => { setStage("closed"); onOpenSettings(); }}><Icon name="wrench" />Pengaturan</button>}
+                <button className="ghost" onClick={() => setStage("closed")}>Tutup</button>
+              </div>
             </header>
             <section>
               <h3>Isi tray untuk tujuan ini</h3>
@@ -50,6 +69,7 @@ export function NurseHotspot({ hmi, actions }: { hmi: HmiState; actions: NurseAc
               {hmi.brief?.patient && <p className="muted">Pasien: {hmi.brief.patient.initials || "-"}{hmi.brief.patient.allergies.length ? ` · Alergi: ${hmi.brief.patient.allergies.join(", ")}` : ""}</p>}
             </section>
             <section className="nurseActions">
+              {hmi.state === "EMERGENCY_STOP" && actions.clearEstop && <button className="estopClear" onClick={act(actions.clearEstop)}>Henti darurat sudah ditangani</button>}
               <button onClick={act(actions.overrideIdentity)} disabled={!hmi.brief?.patient}>Identitas sudah saya cek (lewati scan)</button>
               <button onClick={act(actions.replayAll)} disabled={!hmi.brief}>Ulangi penjelasan dari awal</button>
               {actions.callDoctor && <button onClick={act(actions.callDoctor)}>Panggil dokter</button>}

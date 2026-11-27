@@ -9,7 +9,7 @@ import { parseBrief, type Brief } from "../meds/types";
 
 export type RobotState =
   | "BOOTING" | "IDLE" | "TASK_RECEIVED" | "MOVING" | "ARRIVED" | "PRESENTING" | "IN_CALL" | "ROTATING"
-  | "WAITING_PICKUP" | "COLLECTED" | "NOT_COLLECTED" | "STUCK" | "LOW_BATTERY" | "SLEEPING" | "ERROR";
+  | "WAITING_PICKUP" | "COLLECTED" | "NOT_COLLECTED" | "STUCK" | "LOW_BATTERY" | "SLEEPING" | "ERROR" | "EMERGENCY_STOP";
 
 /** Satu baris pemeriksaan kesiapan dari nevo_diagnostic_node (frame INIT `data.checks`). */
 export interface InitCheck { id: string; label: string; state: string; required: boolean }
@@ -98,7 +98,14 @@ export function initial(now: number): HmiState {
 }
 
 /** Data obat tidak boleh tersisa di layar saat robot berjalan/diam: dibuang ketika masuk state ini. */
-const DROPS_BRIEF = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "IDLE", "SLEEPING", "LOW_BATTERY", "BOOTING"]);
+const DROPS_BRIEF = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "IDLE", "SLEEPING", "LOW_BATTERY", "BOOTING", "EMERGENCY_STOP"]);
+
+/**
+ * Henti darurat (kontrak hmi.md §10.4): masuk dari state apa pun; selama aktif hanya STATUS/READY berikutnya
+ * dari robot, atau "Selesai" perawat (frame lokal ESTOP_CLEAR, tidak dikirim ke robot), yang mengakhirinya.
+ */
+export const ESTOP_CLEAR = "ESTOP_CLEAR";
+const ESTOP_EXIT = new Set(["STATUS", "READY", ESTOP_CLEAR]);
 
 function to(s: HmiState, state: RobotState, now: number, patch: Partial<HmiState> = {}): HmiState {
   const changed = state !== s.state;
@@ -113,6 +120,15 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
 
   let next = s;
   if (typeof d.battery === "number" && Number.isFinite(d.battery)) next = { ...next, battery: d.battery };
+
+  if (code === "EMERGENCY_STOP") {
+    const reason = typeof d.reason === "string" ? d.reason : typeof d.message === "string" ? d.message : null;
+    return to(next, "EMERGENCY_STOP", now, { error: reason });
+  }
+  if (next.state === "EMERGENCY_STOP") {
+    if (!ESTOP_EXIT.has(code)) return next;
+    return to(next, "IDLE", now, { error: null });
+  }
 
   switch (code) {
     case "ACK":
@@ -186,7 +202,7 @@ export function tick(s: HmiState, now: number): HmiState {
 const EXPRESSION_OF: Record<RobotState, Expression> = {
   BOOTING: "focused", IDLE: "neutral", TASK_RECEIVED: "eager", MOVING: "focused", ARRIVED: "greeting", PRESENTING: "friendly",
   IN_CALL: "calling", ROTATING: "turning", WAITING_PICKUP: "waiting", COLLECTED: "happy", NOT_COLLECTED: "sad",
-  STUCK: "confused", LOW_BATTERY: "tired", SLEEPING: "sleeping", ERROR: "concerned",
+  STUCK: "confused", LOW_BATTERY: "tired", SLEEPING: "sleeping", ERROR: "concerned", EMERGENCY_STOP: "concerned",
 };
 
 export function expressionFor(state: RobotState): Expression {
@@ -202,4 +218,5 @@ export const STATE_LABELS: Record<RobotState, string> = {
   BOOTING: "Menyiapkan sistem", IDLE: "Diam", TASK_RECEIVED: "Menerima tugas", MOVING: "Berjalan", ARRIVED: "Tiba", PRESENTING: "Menyampaikan aturan pakai",
   IN_CALL: "Menelepon dokter", ROTATING: "Berputar", WAITING_PICKUP: "Menunggu obat diambil", COLLECTED: "Obat diambil",
   NOT_COLLECTED: "Obat tidak diambil", STUCK: "Tersangkut", LOW_BATTERY: "Baterai rendah", SLEEPING: "Tidur", ERROR: "Galat",
+  EMERGENCY_STOP: "Berhenti darurat",
 };

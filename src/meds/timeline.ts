@@ -37,8 +37,7 @@ export function buildTimeline(brief: Brief | null): Entry[] {
     out.push({ kind: "identify", ms: fit(4000, SAY.identify), say: SAY.identify });
     const al = brief.patient.allergies;
     if (al.length) {
-      const say = `Perhatian. Catatan alergi Anda: ${al.join(", ")}. Bila ragu dengan obat ini, panggil perawat.`;
-      out.push({ kind: "allergy", ms: fit(6000, say), say, allergies: al });
+      out.push({ kind: "allergy", ms: fit(6000, SAY.allergy), say: SAY.allergy, allergies: al });
     }
   }
   out.push({ kind: "ask", ms: estimateSpeechMs(SAY.ask, 0.8) + ASK_WAIT_MS, say: SAY.ask });

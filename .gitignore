@@ -15,3 +15,6 @@ assett-src/*.glb
 .claude/
 
 .docs/superpowers/
+# bahan rekaman suara (skrip ElevenLabs, MP3 unduhan) & berkas lama yang menunggu dihapus
+rekaman/
+_to_delete/

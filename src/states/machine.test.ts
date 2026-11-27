@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { initial, reduce, tick, expressionFor, shouldShowPatientData, SLEEP_AFTER_MS, type HmiState } from "./machine";
+import { initial, reduce, tick, expressionFor, shouldShowPatientData, SLEEP_AFTER_MS, ESTOP_CLEAR, type HmiState } from "./machine";
 
 const T0 = 1_000_000;
 const run = (frames: unknown[], s: HmiState = initial(T0)) => frames.reduce<HmiState>((acc, f, i) => reduce(acc, f, T0 + i * 1000), s);
@@ -143,5 +143,27 @@ describe("mesin status HMI", () => {
     let s = reduce(initial(0), { code: "GOAL_COMPLETE", data: { sequence: 1 } }, 1);
     s = reduce(s, { code: "INIT", data: { status: "INITIALIZING" } }, 2);
     expect(s.state).toBe("ARRIVED");
+  });
+
+  it("EMERGENCY_STOP: dari state apa pun, data obat dibuang, frame lain diabaikan sampai STATUS/READY/perawat", () => {
+    const brief = { code: "BRIEF", data: { sequence: 1, items: [{ name: "A", dose: null }] } };
+    let s = run([opAck, { code: "GOAL_COMPLETE", data: { sequence: 1 } }, brief, { code: "PHASE", data: { sequence: 1, phase: "PRESENTING" } }]);
+    expect(s.brief).not.toBeNull();
+    s = reduce(s, { code: "EMERGENCY_STOP", data: { reason: "tombol merah" } }, T0 + 9000);
+    expect(s.state).toBe("EMERGENCY_STOP");
+    expect(s.brief).toBeNull();
+    expect(s.error).toBe("tombol merah");
+    expect(shouldShowPatientData(s.state)).toBe(false);
+    for (const f of [{ code: "PHASE", data: { phase: "WAITING_PICKUP" } }, { code: "GOAL_COMPLETE", data: { sequence: 2 } }, { code: "POSITION", data: { x: 1 } }]) {
+      s = reduce(s, f, T0 + 10_000);
+      expect(s.state).toBe("EMERGENCY_STOP");
+    }
+    s = reduce(s, { code: "BATTERY", data: { battery: 10 } }, T0 + 11_000);
+    expect(s.state).toBe("EMERGENCY_STOP"); // baterai dicatat, wajah tetap henti darurat
+    expect(s.battery).toBe(10);
+    expect(reduce(s, { code: "STATUS", data: { status: "IDLE" } }, T0 + 12_000).state).not.toBe("EMERGENCY_STOP");
+    expect(reduce(s, { code: "READY", data: {} }, T0 + 12_000).state).not.toBe("EMERGENCY_STOP");
+    expect(reduce(s, { code: ESTOP_CLEAR, data: {} }, T0 + 12_000).state).not.toBe("EMERGENCY_STOP");
+    expect(expressionFor("EMERGENCY_STOP")).toBe("concerned");
   });
 });

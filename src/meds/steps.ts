@@ -38,6 +38,8 @@ export const HANDLING_CAPTION: Record<Handling, string> = {
 };
 
 const sentence = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);
+/** Teks bebas (resep tanpa dosis terstruktur, catatan dokter) tidak bisa direkam: robot meminta membaca layar. */
+export const READ_SCREEN_SAY = "Mohon baca petunjuk di layar.";
 
 export function buildSteps(item: BriefItem): Step[] {
   const d = item.dose;
@@ -45,7 +47,7 @@ export function buildSteps(item: BriefItem): Step[] {
     ? [{ kind: "special", caption: HANDLING_CAPTION[item.handling], say: sentence(HANDLING_CAPTION[item.handling]), ms: 5500, handling: item.handling }] : [];
   if (!d) {
     const text = item.instructions || item.name;
-    return [{ kind: "text", caption: text, say: sentence(text), ms: 8000 }, ...special];
+    return [{ kind: "text", caption: text, say: READ_SCREEN_SAY, ms: 8000 }, ...special];
   }
   const what = d.route === "INJECTION" ? ROUTE_VERB.INJECTION : `${ROUTE_VERB[d.route]} ${formatAmount(d.amount)} ${d.unit}`;
   const steps: Step[] = [
@@ -57,7 +59,7 @@ export function buildSteps(item: BriefItem): Step[] {
     steps.push({ kind: "times", caption: `${d.timesPerDay} kali sehari`, say: sentence(`${d.timesPerDay} kali sehari`), ms: 5000, times: d.timesPerDay });
     if (d.mealTiming !== "ANYTIME") steps.push({ kind: "meal", caption: MEAL_CAPTION[d.mealTiming], say: sentence(MEAL_CAPTION[d.mealTiming]), ms: 5000, meal: d.mealTiming });
     if (d.durationDays) steps.push({ kind: "duration", caption: `Selama ${d.durationDays} hari`, say: sentence(`Selama ${d.durationDays} hari`), ms: 5000, days: d.durationDays });
-    if (d.note) steps.push({ kind: "note", caption: d.note, say: sentence(`Catatan dokter: ${d.note}`), ms: 6500 });
+    if (d.note) steps.push({ kind: "note", caption: d.note, say: READ_SCREEN_SAY, ms: 6500 });
   }
   return [...steps, ...special];
 }

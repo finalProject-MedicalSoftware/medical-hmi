@@ -292,8 +292,15 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 .rsTech { margin: 12px 0 0; font-family: ui-monospace, monospace; font-size: 13px; color: #94A3B8; }
 
 /* ===== Mode perawat ===== */
-.nurseHotspot { position: absolute; right: 0; top: 0; width: 90px; height: 90px; z-index: 25; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.nurseOverlay { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(7, 15, 25, 0.6); backdrop-filter: blur(6px); }
+.nurseHotspot { position: absolute; right: 0; top: 0; width: 140px; height: 140px; z-index: 45; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: grid; place-items: center; }
+/* umpan balik saat menahan: cincin terisi dalam 2 detik (tidak terlihat bila tidak disentuh) */
+.nurseRing { width: 64px; height: 64px; opacity: 0; transform: rotate(-90deg); transition: opacity 150ms; pointer-events: none; }
+.nurseRing circle { fill: rgba(15, 23, 42, 0.35); stroke: #5eead4; stroke-width: 4; stroke-linecap: round; stroke-dasharray: 126; stroke-dashoffset: 126; }
+.nurseHotspot[data-holding] .nurseRing { opacity: 1; }
+.nurseHotspot[data-holding] .nurseRing circle { animation: nurseFill 2000ms linear forwards; }
+@keyframes nurseFill { to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .nurseHotspot[data-holding] .nurseRing circle { animation-duration: 1ms; animation-delay: 1900ms; } }
+.nurseOverlay { position: absolute; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(7, 15, 25, 0.6); backdrop-filter: blur(6px); }
 .nursePanel { width: min(92%, 900px); max-height: 90%; overflow: auto; padding: 24px; border-radius: 26px; background: #fff; color: #1E2A3A; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif; }
 .nursePanel header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .nursePanel h2 { margin: 4px 0 0; font-size: 26px; } .nursePanel h3 { margin: 18px 0 8px; font-size: 17px; color: #475569; }
@@ -303,4 +310,20 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 .nurseActions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
 .nurseActions button { min-height: 64px; border-radius: 16px; border: 2px solid #CBD5E1; background: #F8FAFC; font: 700 17px 'Atkinson Hyperlegible', system-ui, sans-serif; color: #0F172A; cursor: pointer; }
 .nurseActions button:disabled { opacity: 0.45; cursor: not-allowed; }
-.nursePanel .ghost { border: 0; background: #F1F5F9; border-radius: 12px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+.nursePanel .ghost { border: 0; background: #F1F5F9; color: #0F172A; border-radius: 12px; min-height: 48px; padding: 10px 18px; font-size: 15px; font-weight: 700; cursor: pointer; }
+.nursePanel .ghost.settingsBtn { background: #087f83; color: #fff; display: inline-flex; align-items: center; gap: 8px; }
+.nursePanel { color-scheme: light; }
+
+/* aplikasi + Pengaturan ditambatkan (?layout=sidebar) */
+.simDocked { grid-template-columns: minmax(0, 1fr) minmax(560px, 46vw); height: 100vh; padding: 12px; gap: 12px; background: #e9eff0; }
+.simDocked .simSettings { min-width: 0; height: calc(100vh - 24px); border-radius: 20px; overflow: hidden; }
+@media (max-width: 960px) { .simDocked .simSettings { height: auto; } }
+
+/* henti darurat: menutup semua, tanpa animasi (kontrak hmi.md §10.4) */
+.estop { position: absolute; inset: 0; z-index: 40; display: grid; place-content: center; justify-items: center; gap: 2.2cqmin; padding: 6cqmin; text-align: center; background: #b3122a; color: #fff; font-family: "Atkinson Hyperlegible", system-ui, sans-serif; }
+.estop svg { width: 22cqmin; height: 22cqmin; color: #fff; }
+.estop h1 { margin: 0; font-size: 8.5cqmin; line-height: 1.05; font-weight: 700; letter-spacing: -0.01em; }
+.estop p { margin: 0; font-size: 4.4cqmin; max-width: 30ch; text-wrap: balance; }
+.estop small { font-size: 2.8cqmin; opacity: 0.85; max-width: 50ch; }
+.nurseTopBtns { display: flex; gap: 8px; }
+.nurseActions .estopClear { background: #b3122a; color: #fff; border-color: #b3122a; }

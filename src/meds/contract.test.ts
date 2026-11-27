@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildSteps, formatAmount } from "./steps";
+import { buildSteps, formatAmount, READ_SCREEN_SAY } from "./steps";
 import { parseBrief, type Dose, type MealTiming, type Route } from "./types";
 
 /**
@@ -52,7 +52,8 @@ describe("kontrak SIMRS <-> HMI", () => {
       expect(steps.some((s) => s.kind === "note" && s.caption === "bila demam")).toBe(true);
       // ucapan memuat semua bagian penting yang tertulis di resep
       for (const part of [first, ...rest]) expect(spoken).toContain(part.toLowerCase());
-      expect(spoken).toContain("bila demam");
+      // catatan dokter = teks bebas: tampil di layar, robot meminta membaca layar (tidak ada klip suara untuk teks bebas)
+      expect(spoken).toContain(READ_SCREEN_SAY.toLowerCase());
     }
   });
 
@@ -65,10 +66,10 @@ describe("kontrak SIMRS <-> HMI", () => {
     expect(steps[2].caption).toBe("Sebelum makan");
   });
 
-  it("resep lama tanpa dose: teks `instructions` ditampilkan dan diucapkan apa adanya", () => {
+  it("resep lama tanpa dose: teks `instructions` ditampilkan apa adanya, ucapan meminta membaca layar", () => {
     const text = "Oleskan tipis pada area yang sakit, 2 kali sehari.";
     const steps = buildSteps(parseBrief({ items: [{ name: "Salep", instructions: text, handling: "NONE", dose: null }] })!.items[0]);
     expect(steps[0].caption).toBe(text);
-    expect(steps[0].say).toBe(text);
+    expect(steps[0].say).toBe(READ_SCREEN_SAY);
   });
 });

@@ -30,7 +30,8 @@ describe("garis waktu presentasi", () => {
     const kinds = buildTimeline(b).map((e) => e.kind);
     expect(kinds).toEqual(["greet", "identify", "allergy", "ask", "step", "step", "step", "summary", "done"]);
     const allergy = buildTimeline(b).find((e) => e.kind === "allergy")!;
-    expect(allergy.say).toContain("Amoxicillin");
+    expect(allergy.allergies).toEqual(["Amoxicillin"]); // nama alergi di layar
+    expect(allergy.say).not.toContain("Amoxicillin"); // ucapan = kalimat tetap (klip)
   });
   it("BRIEF lama tanpa identitas: tidak ada langkah scan gelang/alergi", () => {
     const kinds = buildTimeline(parseBrief({ items: [{ name: "A", dose: null }] })).map((e) => e.kind);

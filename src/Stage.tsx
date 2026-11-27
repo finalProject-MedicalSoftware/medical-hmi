@@ -4,7 +4,7 @@ import type { VoiceApi } from "./audio/useVoice";
 import { CAPTION_WORD, CAPTION_WORDS, DELAY, DUR, EASE, SCENE_VARIANTS, SPRING } from "./motion";
 import { Face, type FaceMode } from "./face/Face";
 import type { Expression } from "./face/expressions";
-import { expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
+import { ESTOP_CLEAR, expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
 import { buildTimeline, type Entry } from "./meds/timeline";
 import { MotionCard } from "./cards/MotionCard";
 import { RecipeCard } from "./cards/RecipeCard";
@@ -43,6 +43,12 @@ export interface StageProps {
   onSend: (code: string, data?: Record<string, unknown>) => void;
   /** Dipanggil saat layar mulai/berhenti menunggu scan gelang (dipakai demo simulator untuk scan otomatis). */
   onScanWait?: (waiting: boolean) => void;
+  /** efek suara aksi lokal (scan gelang) */
+  onCue?: (cue: "scanOk" | "scanFail") => void;
+  /** Mode Perawat → Pengaturan (tidak ada bila Pengaturan sudah ditambatkan di samping). */
+  onOpenSettings?: () => void;
+  /** Frame lokal yang tidak dikirim ke robot (mis. ESTOP_CLEAR dari perawat). */
+  onLocalFrame?: (frame: unknown) => void;
 }
 
 /**
@@ -105,7 +111,7 @@ function Ring({ fraction, label }: { fraction: number; label: string }) {
 
 interface View { panel?: "identify" | "allergy" | "summary"; phase?: WorldPhase; step?: Step; caption: string; sub?: string; expr: Expression; dots?: { n: number; i: number }; ring?: { fraction: number; label: string } }
 
-export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override, onSend, waves = 0, onCallRequest, paused = false, timeOfDay = "auto", onScanWait }: StageProps) {
+export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override, onSend, waves = 0, onCallRequest, paused = false, timeOfDay = "auto", onScanWait, onOpenSettings, onLocalFrame, onCue }: StageProps) {
   const presenting = hmi.state === "ARRIVED" || hmi.state === "PRESENTING";
   const timeline = useMemo(() => buildTimeline(hmi.brief), [hmi.brief]);
   const busy = useRef(false);
@@ -138,10 +144,12 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
     const r = report.current;
     if (v === "match") {
       setIdStatus("ok");
+      onCue?.("scanOk");
       if (r) r.identity = { ...r.identity, verified: true, method };
       voice?.speak(SAY.identified);
       return;
     }
+    onCue?.("scanFail");
     const mism = (r ? ++r.identity.mismatches : 1);
     setIdStatus(mism >= 2 ? "blocked" : "retry");
     voice?.speak(mism >= 2 ? SAY.identifyWrong : SAY.identifyRetry);
@@ -178,6 +186,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
       case "WAITING_PICKUP": return elapsedPickup >= PICKUP_REMINDER_MS ? { key: "PICK2", text: SAY.pickupReminder } : { key: "PICK1", text: SAY.pickup, chime: true };
       case "COLLECTED": return { key: "COLLECTED", text: SAY.thanks };
       case "NOT_COLLECTED": return { key: "NOT_COLLECTED", text: SAY.notCollected };
+      case "EMERGENCY_STOP": return { key: "ESTOP", text: SAY.estop };
       default: return null;
     }
   })();
@@ -277,7 +286,17 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
         <Face mode={mode} expression={expression} gaze={gaze} reducedMotion={reduced} blinkEverySec={blinkEverySec} speaking={voice?.speaking} />
       </motion.div>
       <RobotStatus hmi={hmi} reduced={r} />
-      <NurseHotspot hmi={hmi} actions={{
+      {hmi.state === "EMERGENCY_STOP" && (
+        // henti darurat: tanpa animasi, menutup semua (kontrak hmi.md §10.4)
+        <div className="estop" role="alert" aria-live="assertive">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z" fill="currentColor" /><path d="M12 7.5v6M12 16.5h.01" stroke="#b3122a" strokeWidth="2.6" strokeLinecap="round" /></svg>
+          <h1>Robot berhenti darurat</h1>
+          <p>Mohon tetap di tempat. Perawat akan membantu.</p>
+          {hmi.error && <small>{hmi.error}</small>}
+        </div>
+      )}
+      <NurseHotspot hmi={hmi} onOpenSettings={onOpenSettings} actions={{
+        clearEstop: onLocalFrame ? () => onLocalFrame({ code: ESTOP_CLEAR, data: {} }) : undefined,
         overrideIdentity: () => { setIdStatus("ok"); if (report.current) report.current.identity = { ...report.current.identity, verified: true, method: "nurse_override" }; },
         replayAll: () => goTo(0),
         callDoctor: onCallRequest ? () => { if (report.current) report.current.doctorCalled = true; onCallRequest(); } : undefined,

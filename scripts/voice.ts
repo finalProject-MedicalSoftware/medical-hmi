@@ -1,10 +1,12 @@
 /**
  * Klip suara robot (jalankan lewat `npm run voice -- <perintah>`):
- *   list [--core]             → tulis public/voice/phrases.csv (id, teks yang diucapkan) untuk dibuat manual di ElevenLabs
- *   script [--core]           → tulis public/voice/elevenlabs-script.txt: semua kalimat berurutan dipisah <break> (generate SEKALI di web ElevenLabs)
- *   split <file.mp3...> [--core] → potong hasil ElevenLabs jadi klip per kalimat (.m4a, butuh macOS `afconvert`), lalu manifest
- *   manifest                  → pindai public/voice/*.mp3 lalu tulis manifest.json (dipakai HMI)
- *   gen <elevenlabs|azure|google> [--force] → buat semua klip yang belum ada lewat API, lalu manifest
+ *   script [--missing]        → tulis rekaman/elevenlabs-script-N.txt: semua kalimat berurutan dipisah <break>, dibagi per ±4.500 karakter
+ *                               (tempel tiap bagian di web ElevenLabs dengan SATU suara & pengaturan yang sama, unduh MP3 berurutan)
+ *   split <file.mp3...> [--missing] [--tempo=0.85] [--skip="A.|B."] → perlambat (nada tetap), potong hasil ElevenLabs (urutan file = urutan bagian) jadi klip per kalimat (.m4a, macOS `afconvert`), lalu manifest
+ *   check                     → kalimat yang belum punya klip + klip yatim (tidak dipakai lagi)
+ *   list                      → tulis rekaman/phrases.csv (id, teks layar, teks diucapkan)
+ *   manifest                  → pindai public/voice lalu tulis manifest.json (dipakai HMI)
+ *   gen <elevenlabs|azure|google> [--force] → buat klip yang belum ada lewat API, lalu manifest
  * Kunci API hanya dari env / .env (tidak pernah di kode, tidak dicetak utuh ke log).
  */
 import { execFileSync } from "node:child_process";
@@ -15,7 +17,10 @@ import { allPhrases, clipId, phraseKey } from "../src/audio/phrases";
 import { speakable } from "../src/audio/speech";
 
 const DIR = "public/voice";
+/** Bahan kerja rekaman (skrip, MP3 unduhan): di-gitignore, tidak ikut build. */
+const WORK = "rekaman";
 mkdirSync(DIR, { recursive: true });
+mkdirSync(WORK, { recursive: true });
 
 function loadEnv() {
   if (!existsSync(".env")) return;
@@ -28,22 +33,28 @@ const need = (k: string) => { const v = process.env[k]; if (!v) { console.error(
 const mask = (v: string) => `${v.slice(0, 4)}…`;
 const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const allList = allPhrases(process.argv.includes("--core"));
+const allList = allPhrases();
 const hasClip = (p: string) => ["m4a", "mp3", "wav"].some((x) => existsSync(`${DIR}/${clipId(p)}.${x}`));
 /** --missing: hanya kalimat yang BELUM punya klip (untuk menambah rekaman tanpa mengulang semua). Skrip & split memakai daftar yang sama. */
 const missingOnly = process.argv.includes("--missing");
-const phrases = missingOnly ? allList.filter((p) => !hasClip(p)) : allList;
+/** --skip="Kalimat A.|Kalimat B." : kalimat yang tidak ada di rekaman (mis. ElevenLabs menggabungkannya) → dilewati, rekam ulang dengan --missing. */
+const skipArg = process.argv.find((a) => a.startsWith("--skip="))?.slice(7);
+const skip = new Set((skipArg ?? "").split("|").map((x) => x.trim()).filter(Boolean).map(phraseKey));
+const phrases = (missingOnly ? allList.filter((p) => !hasClip(p)) : allList).filter((p) => !skip.has(phraseKey(p)));
+/** Tempo klip (1 = asli). Bawaan 0,85 = 15% lebih pelan dari hasil ElevenLabs, nada tetap (scripts/tempo.swift). */
+const TEMPO = Number(process.argv.find((a) => a.startsWith("--tempo="))?.slice(8) ?? process.env.VOICE_TEMPO ?? 0.85);
 
 function writeList() {
   const rows = ["id,teks_layar,teks_diucapkan", ...phrases.map((p) => `${clipId(p)}.mp3,"${p.replace(/"/g, '""')}","${speakable(p).replace(/"/g, '""')}"`)];
-  writeFileSync(`${DIR}/phrases.csv`, rows.join("\n"));
-  console.log(`${phrases.length} frasa → ${DIR}/phrases.csv`);
+  writeFileSync(`${WORK}/phrases.csv`, rows.join("\n"));
+  console.log(`${phrases.length} frasa → ${WORK}/phrases.csv`);
 }
 
 function writeManifest() {
   const have = new Set(readdirSync(DIR));
   const m: Record<string, string> = {};
-  for (const p of phrases) {
+  // selalu SEMUA kalimat (bukan hanya --missing): manifest parsial membuat klip lain tidak terpakai
+  for (const p of allList) {
     // klip TERBARU yang dipakai (rekaman ulang .mp3 menggantikan .m4a lama tanpa harus menghapusnya)
     const f = ["m4a", "mp3", "wav"].map((x) => `${clipId(p)}.${x}`).filter((x) => have.has(x))
       .sort((a, b) => statSync(`${DIR}/${b}`).mtimeMs - statSync(`${DIR}/${a}`).mtimeMs)[0];
@@ -110,12 +121,38 @@ async function gen(provider: string, force: boolean) {
   writeManifest();
 }
 
-/** Skrip untuk ElevenLabs (web): satu kalimat per baris + jeda 1,5 dtk, urutan = urutan potongan. */
+/** Bagian skrip untuk ElevenLabs (web): satu kalimat per baris + jeda 1,5 dtk; tiap bagian ≤ ±4.500 karakter. */
+const CHUNK = 4500;
+function chunks(): string[][] {
+  const out: string[][] = [[]];
+  let n = 0;
+  for (const p of phrases) {
+    const len = speakable(p).length + 25;
+    if (n + len > CHUNK && out[out.length - 1].length) { out.push([]); n = 0; }
+    out[out.length - 1].push(p); n += len;
+  }
+  return out;
+}
 function writeScript() {
-  const body = phrases.map((p) => speakable(p)).join(' <break time="1.5s" />\n');
-  writeFileSync(`${DIR}/elevenlabs-script.txt`, body + "\n");
+  for (const f of readdirSync(WORK)) if (/^elevenlabs-script(-\d+)?\.txt$/.test(f)) rmSync(`${WORK}/${f}`);
+  const parts = chunks();
+  parts.forEach((ps, i) => {
+    const body = ps.map((p) => speakable(p)).join(' <break time="1.5s" />\n');
+    writeFileSync(`${WORK}/elevenlabs-script-${i + 1}.txt`, body + "\n");
+    console.log(`bagian ${i + 1}: ${ps.length} kalimat, ${body.length} karakter → ${WORK}/elevenlabs-script-${i + 1}.txt  (simpan MP3 sebagai ${WORK}/bagian-${i + 1}.mp3)`);
+  });
   writeList();
-  console.log(`${phrases.length} kalimat → ${DIR}/elevenlabs-script.txt (${body.length} karakter)`);
+  console.log(`total ${phrases.length} kalimat. Setelah unduh: npm run voice -- split ${parts.map((_, i) => `${WORK}/bagian-${i + 1}.mp3`).join(" ")}${missingOnly ? " --missing" : ""}`);
+}
+
+function check() {
+  const want = new Set(allList.map((p) => clipId(p)));
+  const miss = allList.filter((p) => !hasClip(p));
+  const orphan = readdirSync(DIR).filter((f) => /\.(m4a|mp3|wav)$/.test(f) && !want.has(f.replace(/\.(m4a|mp3|wav)$/, "")));
+  console.log(`${allList.length - miss.length}/${allList.length} kalimat punya klip`);
+  if (miss.length) console.log(`belum direkam (${miss.length}):\n  ${miss.join("\n  ")}`);
+  if (orphan.length) console.log(`klip yatim (${orphan.length}, pindahkan ke _to_delete/):\n  ${orphan.join("\n  ")}`);
+  if (miss.length || orphan.length) process.exitCode = 1;
 }
 
 /** Baca WAV PCM 16-bit mono hasil afconvert. */
@@ -143,7 +180,7 @@ function writeWav(file: string, rate: number, pcm: Int16Array) {
  * (jeda <break> 1,5 dtk jauh lebih panjang dari jeda alami dalam kalimat), lalu rapikan hening di tiap ujung.
  */
 function split(files: string[]) {
-  if (!files.length) { console.error("pakai: npm run voice -- split rekaman.mp3 [rekaman2.mp3 ...] [--core]"); process.exit(1); }
+  if (!files.length) { console.error("pakai: npm run voice -- split rekaman/bagian-1.mp3 [rekaman/bagian-2.mp3 ...] [--missing]"); process.exit(1); }
   const tmp = mkdtempSync(join(tmpdir(), "voice-"));
   try {
     let rate = 44100;
@@ -151,6 +188,14 @@ function split(files: string[]) {
     for (const f of files) {
       const out = join(tmp, `in-${parts.length}.wav`);
       execFileSync("afconvert", ["-f", "WAVE", "-d", "LEI16@44100", "-c", "1", resolve(f), out]);
+      if (TEMPO !== 1) {
+        // perlambat seluruh rekaman sekali (jeda ikut memanjang, jadi pemotongan tetap sama), lalu kembali ke PCM 16-bit
+        const bin = join(tmp, "tempo");
+        if (!existsSync(bin)) execFileSync("swiftc", ["-O", resolve("scripts/tempo.swift"), "-o", bin], { stdio: "inherit" });
+        const slow = join(tmp, `slow-${parts.length}.wav`);
+        execFileSync(bin, [out, slow, String(TEMPO)]);
+        execFileSync("afconvert", ["-f", "WAVE", "-d", "LEI16@44100", "-c", "1", slow, out]);
+      }
       const w = readWav(out); rate = w.rate; parts.push(w.pcm);
       parts.push(new Int16Array(Math.round(rate * 1.5))); // file berikutnya = batas kalimat juga
     }
@@ -178,7 +223,9 @@ function split(files: string[]) {
     const pad = Math.round(0.12 / 0.01), tail = Math.round(0.2 / 0.01);
     console.log("no  durasi  kalimat");
     for (let k = 0; k < phrases.length; k++) {
-      const s0 = Math.max(0, bounds[k * 2] - pad) * win, s1 = Math.min(rms.length, bounds[k * 2 + 1] + tail) * win;
+      // jeda pendek (ElevenLabs kadang mengabaikan <break>): awalan/ekor maks. setengah jeda agar tidak memuat kalimat tetangga
+      const before = k > 0 ? bounds[k * 2] - bounds[k * 2 - 1] : Infinity, after = k < phrases.length - 1 ? bounds[k * 2 + 2] - bounds[k * 2 + 1] : Infinity;
+      const s0 = Math.max(0, bounds[k * 2] - Math.min(pad, Math.floor(before / 2))) * win, s1 = Math.min(rms.length, bounds[k * 2 + 1] + Math.min(tail, Math.floor(after / 2))) * win;
       const seg = pcm.slice(s0, s1);
       // fade 15 ms agar tidak "klik"
       const fade = Math.round(rate * 0.015);
@@ -200,6 +247,7 @@ const [cmd, arg] = process.argv.slice(2);
 if (cmd === "list") writeList();
 else if (cmd === "script") writeScript();
 else if (cmd === "split") split(process.argv.slice(3).filter((a) => !a.startsWith("--")));
+else if (cmd === "check") check();
 else if (cmd === "manifest") writeManifest();
 else if (cmd === "gen") await gen(arg ?? "", process.argv.includes("--force"));
-else console.log("pakai: npm run voice -- script [--core] | split <file.mp3...> [--core] | list [--core] | manifest | gen <elevenlabs|azure|google> [--core] [--force]");
+else console.log("pakai: npm run voice -- script [--missing] | split <bagian-1.mp3 ...> [--missing] | check | list | manifest | gen <elevenlabs|azure|google> [--force]");
