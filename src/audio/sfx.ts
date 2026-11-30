@@ -1,8 +1,9 @@
 import type { RobotState } from "../states/machine";
 
 /**
- * Efek suara (SFX) per state robot dan per perintah. Disintesis WebAudio di tablet: tanpa berkas, tanpa jaringan,
- * dan tidak tercampur dengan klip suara ElevenLabs. Tiap cue punya karakter sendiri supaya bisa dikenali tanpa melihat layar.
+ * Efek suara (SFX) per state robot, perintah, sentuhan wajah, dan adegan aturan pakai.
+ * Sumber utama: berkas `public/sfx/<cue>.m4a` yang dirender earshot (MIT, lihat public/sfx/SOURCES.md; buat ulang
+ * dengan scripts/sfx.sh). Nada WebAudio di bawah = cadangan bila berkas gagal dimuat, jadi robot tidak pernah bisu.
  */
 type Tone = { f: number; t: number; d: number; to?: number; type?: OscillatorType; g?: number };
 type Noise = { noise: true; t: number; d: number; hz: number; to?: number; g?: number };
@@ -31,6 +32,21 @@ export const CUES = {
   scanOk: [{ f: 1319, t: 0, d: 0.12 }, { f: 1760, t: 0.09, d: 0.22 }],
   scanFail: [{ f: 311, t: 0, d: 0.16, type: "square", g: 0.2 }, { f: 262, t: 0.18, d: 0.26, type: "square", g: 0.2 }],
   tap: [{ f: 1200, t: 0, d: 0.05, g: 0.35 }],
+  // ── sentuhan wajah ──
+  boop: [{ f: 880, t: 0, d: 0.12, to: 1320, g: 0.4 }],
+  love: [{ f: 1047, t: 0, d: 0.1 }, { f: 1319, t: 0.08, d: 0.1 }, { f: 1568, t: 0.16, d: 0.25 }],
+  dizzy: [{ f: 400, t: 0, d: 0.5, to: 900, type: "triangle", g: 0.4 }],
+  wake: [{ f: 600, t: 0, d: 0.18, to: 1200, g: 0.4 }],
+  // ── adegan aturan pakai ──
+  pillPick: [{ noise: true, t: 0, d: 0.12, hz: 3000, g: 0.4 }],
+  pour: [{ noise: true, t: 0, d: 1.2, hz: 600, to: 1600, g: 0.3 }],
+  swallow: [{ f: 140, t: 0, d: 0.12, to: 90, g: 0.6 }],
+  chew: [{ noise: true, t: 0, d: 0.08, hz: 2000, g: 0.4 }],
+  fizz: [{ noise: true, t: 0, d: 0.8, hz: 5000, g: 0.25 }],
+  drop: [{ f: 1400, t: 0, d: 0.12, to: 600, g: 0.4 }],
+  puff: [{ noise: true, t: 0, d: 0.35, hz: 2500, g: 0.35 }],
+  rub: [{ noise: true, t: 0, d: 1, hz: 1200, g: 0.2 }],
+  cardIn: [{ noise: true, t: 0, d: 0.3, hz: 400, to: 1500, g: 0.25 }],
 } satisfies Record<string, Note[]>;
 export type Cue = keyof typeof CUES;
 
@@ -52,10 +68,32 @@ export const CUE_LABEL: Record<Cue, string> = {
   collected: "Obat diambil", notCollected: "Tidak diambil", stuck: "Tersangkut", lowBattery: "Baterai rendah", sleeping: "Tidur",
   error: "Galat", estop: "Henti darurat", call: "Panggilan", send: "Perintah terkirim", presentDone: "Penjelasan selesai",
   pickupConfirm: "Serah manual", scanOk: "Gelang cocok", scanFail: "Gelang tidak cocok", tap: "Ketukan",
+  boop: "Wajah disentuh", love: "Jatuh hati", dizzy: "Pusing", wake: "Terbangun", pillPick: "Ambil obat", pour: "Tuang air",
+  swallow: "Menelan", chew: "Mengunyah", fizz: "Tablet larut", drop: "Tetes", puff: "Semprot hirup", rub: "Mengoles", cardIn: "Kartu masuk",
 };
 
 let ctx: AudioContext | null = null;
 let noiseBuf: AudioBuffer | null = null;
+
+/** Berkas earshot per cue: dimuat sekali, disimpan sebagai AudioBuffer; null = gagal → pakai nada cadangan. */
+const files = new Map<Cue, Promise<AudioBuffer | null>>();
+const fileOf = (a: AudioContext, cue: Cue) => {
+  let p = files.get(cue);
+  if (!p) {
+    p = fetch(`${import.meta.env.BASE_URL}sfx/${cue}.m4a`)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => a.decodeAudioData(b))
+      .catch(() => null);
+    files.set(cue, p);
+  }
+  return p;
+};
+
+/** Muat semua berkas SFX lebih awal (dipanggil saat interaksi pertama) supaya cue pertama tidak terlambat. */
+export function preloadSfx() {
+  if (typeof AudioContext === "undefined") return;
+  try { const a = (ctx ??= new AudioContext()); for (const c of Object.keys(CUES) as Cue[]) void fileOf(a, c); } catch { /* abaikan */ }
+}
 
 /** Mainkan cue. volume 0..1 (sudah dikali volume utama). Diam bila WebAudio tidak ada. */
 export function playSfx(cue: Cue, volume: number) {
@@ -63,6 +101,17 @@ export function playSfx(cue: Cue, volume: number) {
   try {
     const a = (ctx ??= new AudioContext());
     void a.resume();
+    void fileOf(a, cue).then((buf) => {
+      if (!buf) { playSynth(a, cue, volume); return; }
+      const src = a.createBufferSource(), g = a.createGain();
+      g.gain.value = 0.9 * volume;
+      src.buffer = buf; src.connect(g).connect(a.destination); src.start();
+    });
+  } catch { /* abaikan */ }
+}
+
+function playSynth(a: AudioContext, cue: Cue, volume: number) {
+  try {
     const out = a.createGain();
     out.gain.value = 0.22 * volume;
     out.connect(a.destination);

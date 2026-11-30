@@ -27,17 +27,8 @@ const GROUP_ICON: Record<string, IconName> = { Sambungan: "link", Pengalaman: "s
 
 
 function NevoMark() {
-  // tanda NEVO: kepala robot (layar) dengan dua mata — digambar sendiri, bukan logo nevo-app
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="4" y="8" width="24" height="17" rx="6" fill="currentColor" opacity="0.14" />
-      <rect x="4" y="8" width="24" height="17" rx="6" fill="none" stroke="currentColor" strokeWidth="2.2" />
-      <rect x="10" y="13.5" width="4" height="6" rx="2" fill="currentColor" />
-      <rect x="18" y="13.5" width="4" height="6" rx="2" fill="currentColor" />
-      <path d="M16 8V4.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-      <circle cx="16" cy="3.6" r="1.6" fill="#0ea5a6" />
-    </svg>
-  );
+  // kepala robot NEVO tanpa ubin (brand/nevo-logo-source.jpeg → brand/render.py → nevo-head.png, 256×187)
+  return <img src={`${import.meta.env.BASE_URL}brand/nevo-head.png`} alt="" width={48} height={35} style={{ objectFit: "contain" }} />;
 }
 
 export function Settings({ ctx, onClose, docked = false, initial }: { ctx: SettingsCtx; onClose?: () => void; docked?: boolean; initial?: SectionId }) {

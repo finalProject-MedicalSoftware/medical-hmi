@@ -11,7 +11,8 @@ import { CATALOG } from "../sim/catalog";
 /** Kalimat status di luar presentasi obat (dipakai Stage). */
 export const SAY = {
   greet: "Obat Anda sudah tiba. Mohon perhatikan cara memakainya.",
-  done: "Sudah jelas? Terima kasih. Robot akan berputar. Mohon beri ruang.",
+  // "Robot akan berputar. Mohon beri ruang." hanya diucapkan saat state ROTATING (tidak diulang di penutup)
+  done: "Sudah jelas? Terima kasih.",
   calling: "Menghubungkan dengan dokter.",
   rotating: "Robot akan berputar. Mohon beri ruang.",
   pickup: "Silakan ambil obat Anda di belakang robot.",

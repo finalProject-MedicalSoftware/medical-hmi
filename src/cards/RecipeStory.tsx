@@ -1,4 +1,5 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import type { Cue } from "../audio/sfx";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { Pill, drugLook, type PillColors, type PillKind } from "../scenes/kit";
 import type { Step, StepKind } from "../meds/steps";
@@ -16,7 +17,7 @@ import type { MealTiming, Route } from "../meds/types";
  */
 export const RW = 800, RH = 600, RFPS = 60;
 
-export interface RecipeProps { steps: Step[]; index: number; freeze?: number; settled?: boolean }
+export interface RecipeProps { steps: Step[]; index: number; freeze?: number; settled?: boolean; onCue?: (c: Cue) => void }
 
 /* ------------------------------------------------------------------ waktu & gerak */
 
@@ -173,7 +174,35 @@ function DoseCard({ t, icon, label, verb }: { t: number; icon: ReactNode; label:
   );
 }
 
-function Demo({ t, route, kind, colors, amount, unit, liquid }: { t: number; route: Route; kind: PillKind; colors: PillColors; amount: number; unit: string; liquid: boolean }) {
+/**
+ * Bunyi adegan cara pakai: [frame, cue] mengikuti lintasan di Demo (frame yang sama dengan track()).
+ * Ubah frame di sini bila koreografi Demo digeser.
+ */
+export function sceneCues(route: Route, liquid: boolean): [number, Cue][] {
+  const pick: [number, Cue] = [90, "pillPick"];
+  switch (route) {
+    case "CHEW": return [[2, "cardIn"], pick, [180, "chew"], [207, "chew"], [234, "chew"], [261, "chew"]];
+    case "DISSOLVE": return [[2, "cardIn"], pick, [156, "drop"], [160, "fizz"], [298, "swallow"]];
+    case "DROPS": return [[2, "cardIn"], pick, [226, "drop"]];
+    case "INHALE": return [[2, "cardIn"], pick, [160, "puff"]];
+    case "TOPICAL": return [[2, "cardIn"], pick, [212, "rub"]];
+    case "INJECTION": return [[2, "cardIn"]];
+    default: return liquid ? [[2, "cardIn"], pick, [168, "swallow"]] : [[2, "cardIn"], pick, [168, "swallow"], [268, "swallow"]];
+  }
+}
+
+/** Bunyikan cue saat frame t melewati titiknya (sekali). Lompatan besar (selesai/kembali) tidak membunyikan apa pun. */
+function useSceneCues(t: number, route: Route, liquid: boolean, onCue?: (c: Cue) => void) {
+  const prev = useRef(t);
+  useEffect(() => {
+    const from = prev.current; prev.current = t;
+    if (!onCue || t <= from || t - from > 30) return;
+    for (const [at, cue] of sceneCues(route, liquid)) if (from < at && at <= t) onCue(cue);
+  }, [t, route, liquid, onCue]);
+}
+
+function Demo({ t, route, kind, colors, amount, unit, liquid, onCue }: { t: number; route: Route; kind: PillKind; colors: PillColors; amount: number; unit: string; liquid: boolean; onCue?: (c: Cue) => void }) {
+  useSceneCues(t, route, liquid, onCue);
   const breathe = Math.sin(t / 40) * 2;
   const label = `${String(amount).replace(".", ",")} ${unit}`;
   const blinkAt = (a: number) => (t > a && t < a + 14 ? Math.sin(((t - a) / 14) * Math.PI) : 0);
@@ -244,11 +273,11 @@ function Demo({ t, route, kind, colors, amount, unit, liquid }: { t: number; rou
   const eyeHit = drops ? blinkAt(228) * 1 + blinkAt(244) : 0;
   const puff = inhale ? seg(t, 160, 190) * (1 - seg(t, 250, 280)) : 0;
 
-  // tangan 2: gelas air (minum / larutkan) atau tidak ada
+  // tangan 2: gelas air (minum / larutkan) atau tidak ada. Gelas di kiri-bawah mulut → miring searah jarum jam (+) agar bibir gelas ke mulut (kanan).
   const needGlass = (route === "ORAL" && !liquid) || dissolve;
   const g = track(t, dissolve
-    ? [[0, glassAt.x, 700, 0], [40, glassAt.x, glassAt.y, 0, 0], [200, glassAt.x, glassAt.y, 0], [250, toMouth - 40, mouthY + 20, -35, 60], [300, toMouth - 40, mouthY + 20, -35], [340, 360, 700, 0, 20]]
-    : [[170, 340, 700, 0], [215, toMouth - 44, mouthY + 30, -10, 40], [235, toMouth - 44, mouthY + 30, -38], [270, toMouth - 44, mouthY + 30, -38], [290, toMouth - 44, mouthY + 30, -8], [330, 360, 700, 0, 20]]);
+    ? [[0, glassAt.x, 700, 0], [40, glassAt.x, glassAt.y, 0, 0], [200, glassAt.x, glassAt.y, 0], [250, toMouth - 40, mouthY + 20, 35, 60], [300, toMouth - 40, mouthY + 20, 35], [340, 360, 700, 0, 20]]
+    : [[170, 340, 700, 0], [215, toMouth - 44, mouthY + 30, 10, 40], [235, toMouth - 44, mouthY + 30, 38], [270, toMouth - 44, mouthY + 30, 38], [290, toMouth - 44, mouthY + 30, 8], [330, 360, 700, 0, 20]]);
   const drink = dissolve ? seg(t, 250, 300) : seg(t, 235, 270);
   const fizz = dissolve && t > 158 && t < 240;
 
@@ -319,7 +348,7 @@ function Chapters({ kinds, index, f }: { kinds: StepKind[]; index: number; f: nu
   );
 }
 
-export function RecipeStory({ steps, index, freeze, settled }: RecipeProps) {
+export function RecipeStory({ steps, index, freeze, settled, onCue }: RecipeProps) {
   const { fps } = useVideoConfig();
   const f = useCurrentFrame();
   const { local, prev } = useChapter(index, freeze, settled);
@@ -376,7 +405,7 @@ export function RecipeStory({ steps, index, freeze, settled }: RecipeProps) {
           {/* peragaan cara pakai */}
           {demoO.o > 0.01 && (
             <g opacity={demoO.o * enter} transform={`translate(${(1 - demoO.o) * 120} 0)`}>
-              <Demo t={tOf("what") === 9999 ? 9999 : Math.max(0, tOf("what"))} route={route} kind={kind} colors={colors} amount={what?.amount ?? 1} unit={what?.unit ?? ""} liquid={liquid} />
+              <Demo t={tOf("what") === 9999 ? 9999 : Math.max(0, tOf("what"))} route={route} kind={kind} colors={colors} amount={what?.amount ?? 1} unit={what?.unit ?? ""} liquid={liquid} onCue={freeze === undefined && !settled ? onCue : undefined} />
             </g>
           )}
 

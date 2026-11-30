@@ -11,10 +11,18 @@ public/mediapipe/
 # model sumber besar (48 MB); hasil optimasi ada di public/models3d/
 assett-src/*.glb
 
-
 .claude/
 
 .docs/superpowers/
 # bahan rekaman suara (skrip ElevenLabs, MP3 unduhan) & berkas lama yang menunggu dihapus
 rekaman/
 _to_delete/
+
+# salinan duplikat Finder macOS ("nama 2.m4a" dsb.); klip yang dipakai tercantum di public/voice/manifest.json
+* [0-9].*
+# hasil alat (uji, cache build TypeScript/Vite)
+coverage/
+*.tsbuildinfo
+.vite/
+
+/.impeccable

@@ -62,7 +62,7 @@
 @keyframes nvIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 .nvTop { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 24px 10px; }
 .nvBrand { display: flex; align-items: center; gap: 14px; min-width: 0; }
-.nvMark { width: 44px; height: 44px; border-radius: 14px; background: var(--nv-surface); box-shadow: var(--nv-shadow); display: grid; place-items: center; color: var(--nv-dark); }
+.nvMark { width: 48px; height: 44px; display: grid; place-items: center; color: var(--nv-dark); filter: drop-shadow(0 2px 4px rgb(0 0 0 / .18)); }
 .nvMark svg { width: 26px; height: 26px; }
 .nvBrandName { font-weight: 800; letter-spacing: -0.02em; font-size: 17px; color: var(--nv-ink); }
 .nvSep { width: 1px; height: 34px; background: var(--nv-line-2); }

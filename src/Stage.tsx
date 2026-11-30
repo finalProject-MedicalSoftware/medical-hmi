@@ -3,6 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { VoiceApi } from "./audio/useVoice";
 import { CAPTION_WORD, CAPTION_WORDS, DELAY, DUR, EASE, SCENE_VARIANTS, SPRING } from "./motion";
 import { Face, type FaceMode } from "./face/Face";
+import type { Cue } from "./audio/sfx";
 import type { Expression } from "./face/expressions";
 import { ESTOP_CLEAR, expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
 import { buildTimeline, type Entry } from "./meds/timeline";
@@ -43,8 +44,8 @@ export interface StageProps {
   onSend: (code: string, data?: Record<string, unknown>) => void;
   /** Dipanggil saat layar mulai/berhenti menunggu scan gelang (dipakai demo simulator untuk scan otomatis). */
   onScanWait?: (waiting: boolean) => void;
-  /** efek suara aksi lokal (scan gelang) */
-  onCue?: (cue: "scanOk" | "scanFail") => void;
+  /** efek suara aksi lokal (scan gelang, sentuhan wajah, adegan) */
+  onCue?: (cue: Cue) => void;
   /** Mode Perawat → Pengaturan (tidak ada bila Pengaturan sudah ditambatkan di samping). */
   onOpenSettings?: () => void;
   /** Frame lokal yang tidak dikirim ke robot (mis. ESTOP_CLEAR dari perawat). */
@@ -208,7 +209,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
           phase: "arrive", caption: "Ada pertanyaan untuk dokter?", sub: "Lambaikan tangan untuk memanggil dokter", expr: "eager",
           ring: { fraction: Math.min(1, (now - askStart.current) / entry.ms), label: "Sisa waktu menjawab" },
         };
-        if (entry.kind === "done") return { phase: "done", caption: "Sudah jelas? Terima kasih", sub: "Robot akan berputar. Mohon beri ruang.", expr: "happy" };
+        if (entry.kind === "done") return { phase: "done", caption: "Sudah jelas? Terima kasih", sub: "Sebentar lagi robot berputar ke tempat obat.", expr: "happy" };
         if (entry.kind === "identify") return { phase: "arrive", caption: idStatus === "ok" ? "Gelang cocok" : "Tunjukkan gelang Anda", sub: "Memastikan obat ini untuk Anda", expr: idStatus === "blocked" ? "concerned" : idStatus === "ok" ? "happy" : "eager", panel: "identify" };
         if (entry.kind === "allergy") return { phase: "arrive", caption: "Perhatian: catatan alergi", sub: "Dari rekam medis Anda", expr: "concerned", panel: "allergy" };
         if (entry.kind === "summary") return { phase: "done", caption: "Jadwal obat Anda", sub: hmi.brief?.scheduleUrl ? "Keluarga bisa memindai QR untuk menyimpan jadwal" : undefined, expr: "friendly", panel: "summary" };
@@ -254,7 +255,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
             <AnimatePresence>{view.step && <motion.div key="scrim" className="stepScrim" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: DUR.slow, ease: EASE.out } }} exit={{ opacity: 0, transition: { duration: DUR.base, ease: EASE.in } }} />}</AnimatePresence>
             <AnimatePresence mode="wait" initial={false}>
               {view.step && (
-                <motion.div key={sceneKey} className="sceneShot card3d" variants={SCENE_VARIANTS} initial="initial" animate="animate" exit="exit">{recipe ? <RecipeCard steps={recipe.steps} index={recipe.index} reduced={r} /> : <MotionCard step={view.step} reduced={r} />}</motion.div>
+                <motion.div key={sceneKey} className="sceneShot card3d" variants={SCENE_VARIANTS} initial="initial" animate="animate" exit="exit">{recipe ? <RecipeCard steps={recipe.steps} index={recipe.index} reduced={r} onCue={onCue} /> : <MotionCard step={view.step} reduced={r} />}</motion.div>
               )}
             </AnimatePresence>
             {showData && view.panel === "identify" && hmi.brief?.patient && <IdentifyPanel mrnHash={hmi.brief.patient.mrnHash} initials={hmi.brief.patient.initials} status={idStatus} onResult={onScan} />}
@@ -283,7 +284,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
       </AnimatePresence>
       <motion.div layout className={`faceBox${hasPanel ? " bubble" : ""}`}
         transition={{ layout: r ? { duration: 0 } : { ...SPRING.portal, delay: hasPanel ? DELAY.faceShrink : DELAY.faceGrow } }}>
-        <Face mode={mode} expression={expression} gaze={gaze} reducedMotion={reduced} blinkEverySec={blinkEverySec} speaking={voice?.speaking} />
+        <Face mode={mode} expression={expression} gaze={gaze} reducedMotion={reduced} blinkEverySec={blinkEverySec} speaking={voice?.speaking} onCue={onCue} />
       </motion.div>
       <RobotStatus hmi={hmi} reduced={r} />
       {hmi.state === "EMERGENCY_STOP" && (

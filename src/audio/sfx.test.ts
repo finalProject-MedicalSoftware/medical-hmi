@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { existsSync } from "node:fs";
 import { CUES, CUE_LABEL, STATE_CUE, commandCue } from "./sfx";
 import { STATE_LABELS, type RobotState } from "../states/machine";
 
@@ -17,4 +18,10 @@ describe("sfx", () => {
     expect(commandCue("APA_SAJA")).toBe("send");
   });
   it("semua cue punya label", () => { for (const c of Object.keys(CUES)) expect(CUE_LABEL[c as keyof typeof CUES]).toBeTruthy(); });
+  it("setiap cue punya berkas rekaman earshot di public/sfx", () => {
+    for (const c of Object.keys(CUES)) expect(existsSync(`public/sfx/${c}.m4a`), c).toBe(true);
+  });
+  it("cue wajah & adegan tersedia", () => {
+    for (const c of ["boop", "love", "dizzy", "wake", "pillPick", "pour", "swallow", "chew", "fizz", "drop", "puff", "rub", "cardIn"]) expect(c in CUES, c).toBe(true);
+  });
 });

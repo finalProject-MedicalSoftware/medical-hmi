@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FaceMode } from "../face/Face";
+import { isFaceMode, type FaceMode } from "../face/Face";
 import type { Expression } from "../face/expressions";
 import { useVision } from "../vision/useVision";
 import type { RobotState } from "../states/machine";
@@ -13,7 +13,7 @@ import { CATALOG, buildBrief, defaultPick, type Pick } from "../sim/catalog";
 import { STATE_FRAMES } from "../sim/stateFrames";
 import { usePrefs } from "../prefs";
 import { useVoice } from "../audio/useVoice";
-import { commandCue, playSfx, STATE_CUE, type Cue } from "../audio/sfx";
+import { commandCue, playSfx, preloadSfx, STATE_CUE, type Cue } from "../audio/sfx";
 import { keepScreenOn, setDeviceBrightness } from "../native";
 import { Settings, type SectionId } from "../settings/Settings";
 import type { SettingsCtx } from "../settings/context";
@@ -54,7 +54,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   const [prefs, setPrefs] = usePrefs();
   // QA: ?settings=<submenu> membuka Pengaturan langsung (tanpa Mode Perawat)
   const [settingsOpen, setSettingsOpen] = useState(params.has("settings"));
-  const [mode, setModeState] = useState<FaceMode>(() => { try { return localStorage.getItem("nevo-hmi-face") === "eyes" ? "eyes" : "care"; } catch { return "care"; } });
+  const [mode, setModeState] = useState<FaceMode>(() => { try { const v = localStorage.getItem("nevo-hmi-face"); return isFaceMode(v) ? v : "care"; } catch { return "care"; } });
   const setMode = (m: FaceMode) => { setModeState(m); try { localStorage.setItem("nevo-hmi-face", m); } catch { /* abaikan */ } };
   const [faceOverride, setFaceOverride] = useState<Expression | null>((params.get("expr") as Expression | null) ?? null);
   const [visionOn, setVisionOnState] = useState<boolean>(() => { try { return localStorage.getItem("nevo-hmi-vision") === "1"; } catch { return false; } });
@@ -99,7 +99,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   const runDemo = () => {
     stopDemo(); setDemo(true); setSettingsOpen(false);
     push(STATE_FRAMES.IDLE, "reset demo");
-    DEMO_STEPS.forEach((st) => later(st.atMs, () => push(st.code === "BRIEF" ? { code: "BRIEF", data: { ...brief(), patient: SAMPLE_BRIEF.patient } } : st.frame, st.label)));
+    DEMO_STEPS.forEach((st) => later(st.atMs, () => push(st.code === "BRIEF" ? { code: "BRIEF", data: { ...brief(), patient: SAMPLE_BRIEF.patient, scheduleUrl: SAMPLE_BRIEF.scheduleUrl } } : st.frame, st.label)));
   };
   const onScanWait = useCallback((waiting: boolean) => {
     if (!waiting || !demoRef.current) return;
@@ -129,6 +129,12 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   const sfxVol = prefs.sfxOn ? (prefs.volume / 100) * (prefs.sfxVolume / 100) : 0;
   const sfx = useCallback((c: Cue | null) => { if (c) playSfx(c, sfxVol); }, [sfxVol]);
   sfxRef.current = sfx;
+  // berkas SFX dimuat saat sentuhan pertama (AudioContext butuh gestur pengguna di WebView)
+  useEffect(() => {
+    const once = () => preloadSfx();
+    window.addEventListener("pointerdown", once, { once: true });
+    return () => window.removeEventListener("pointerdown", once);
+  }, []);
   const prevState = useRef(hmi.hmi.state);
   useEffect(() => {
     if (prevState.current === hmi.hmi.state) return;
@@ -172,7 +178,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     face: { mode, setMode, override: faceOverride, setOverride: setFaceOverride },
     dev: {
       running: demoRunning, run: runDemo, stop: stopDemo, autoPickup, setAutoPickup, picks, setPicks,
-      sendBrief: () => push({ code: "BRIEF", data: brief() }, "BRIEF"), push, forceState, scan: typeScan, sampleMrn: SAMPLE_MRN,
+      sendBrief: () => push({ code: "BRIEF", data: { ...brief(), scheduleUrl: SAMPLE_BRIEF.scheduleUrl } }, "BRIEF"), push, forceState, scan: typeScan, sampleMrn: SAMPLE_MRN,
     },
     version: VERSION,
   };

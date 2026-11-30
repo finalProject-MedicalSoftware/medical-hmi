@@ -2,16 +2,26 @@ import { AnimatePresence, motion, useAnimationControls } from "framer-motion";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { CareFace } from "./CareFace";
 import { EyesFace } from "./EyesFace";
+import { LedFace, LED_BG } from "./LedFace";
+import { EcgFace, ECG_BG } from "./EcgFace";
+import { GeoFace, GEO_BG } from "./GeoFace";
 import { useIdleLife } from "./useIdleLife";
 import type { Expression } from "./expressions";
 import { Icon } from "../ui/Icon";
 import { DUR, EASE, SPRING } from "../motion";
+import type { Cue } from "../audio/sfx";
 
-export type FaceMode = "care" | "eyes";
+export type FaceMode = "care" | "eyes" | "led" | "ecg" | "geo";
 export const FACE_MODES: { id: FaceMode; label: string }[] = [
   { id: "care", label: "Care (default)" },
   { id: "eyes", label: "Klasik NEVO" },
+  { id: "led", label: "Matriks LED" },
+  { id: "ecg", label: "Garis EKG" },
+  { id: "geo", label: "Geometri" },
 ];
+export const isFaceMode = (v: unknown): v is FaceMode => FACE_MODES.some((m) => m.id === v);
+/** Latar pembungkus mengikuti layar wajah supaya sisa letterbox tidak tampak sebagai kotak lain. */
+const MODE_BG: Partial<Record<FaceMode, string>> = { led: LED_BG, ecg: ECG_BG, geo: GEO_BG };
 
 export interface FaceProps {
   mode: FaceMode;
@@ -21,10 +31,12 @@ export interface FaceProps {
   reducedMotion?: boolean;
   /** Rata-rata detik antar kedip (acak). */
   blinkEverySec?: number;
-  /** Robot sedang bicara (mulut tetap mengikuti ekspresi; tidak dianimasikan). */
+  /** Robot sedang bicara. Care/Klasik: mulut tetap mengikuti ekspresi; LED/EKG/Geometri: mulut bergerak. */
   speaking?: boolean;
   /** Matikan reaksi sentuh (mis. pratinjau kecil). */
   interactive?: boolean;
+  /** Bunyi reaksi sentuh (boop, jatuh hati, pusing, terbangun). */
+  onCue?: (cue: Cue) => void;
 }
 
 /** Ekspresi yang boleh "diganggu" reaksi sentuh; adegan penting (putar, panggilan, sedih) tidak ditimpa. */
@@ -37,7 +49,7 @@ type Burst = { id: number; x: number; y: number; kind: "spark" | "heart" };
  * ketuk = "boop" (squash, mata ^^, percikan) · ketuk cepat ≥3x = jatuh hati · ≥6x = pusing · elus (geser sambil tekan) = senang + hati.
  * Tidur: ketuk membangunkan sesaat (kaget) lalu kembali tidur.
  */
-export function Face({ mode, expression, gaze, reducedMotion = false, blinkEverySec, interactive = true }: FaceProps) {
+export function Face({ mode, expression, gaze, reducedMotion = false, blinkEverySec, speaking = false, interactive = true, onCue }: FaceProps) {
   const alive = !reducedMotion && expression !== "sleeping";
   const idle = useIdleLife(alive, blinkEverySec);
   const [reaction, setReaction] = useState<Expression | null>(null);
@@ -75,10 +87,10 @@ export function Face({ mode, expression, gaze, reducedMotion = false, blinkEvery
     taps.current = [...taps.current.filter((t) => now - t < 1600), now];
     const n = taps.current.length;
     void squash.start({ scaleX: [1, 1.1, 0.96, 1.02, 1], scaleY: [1, 0.86, 1.05, 0.99, 1], transition: { duration: DUR.tap, ease: EASE.out } });
-    if (expression === "sleeping") { react("surprised", 1300); spawn(p.x, p.y, "spark", 6); return; }
-    if (n >= 6) { react("confused", 1800); spawn(p.x, p.y, "spark", 10); taps.current = []; }
-    else if (n >= 3) { react("love", 1800); spawn(p.x, p.y, "heart", 5); }
-    else { react("happy", 1300); spawn(p.x, p.y, "spark", 7); }
+    if (expression === "sleeping") { react("surprised", 1300); spawn(p.x, p.y, "spark", 6); onCue?.("wake"); return; }
+    if (n >= 6) { react("confused", 1800); spawn(p.x, p.y, "spark", 10); taps.current = []; onCue?.("dizzy"); }
+    else if (n >= 3) { react("love", 1800); spawn(p.x, p.y, "heart", 5); if (n === 3) onCue?.("love"); }
+    else { react("happy", 1300); spawn(p.x, p.y, "spark", 7); onCue?.("boop"); }
   };
   const onMove = (ev: PointerEvent) => {
     const s = stroke.current;
@@ -88,6 +100,7 @@ export function Face({ mode, expression, gaze, reducedMotion = false, blinkEvery
     s.x = p.x; s.y = p.y;
     // elus: setelah ~120px geser, hati keluar berkala dan wajah meleleh senang
     if (s.dist > 120) {
+      if (reaction !== "love") onCue?.("love");
       react("love", 1500);
       const now = performance.now();
       if (now - s.lastHeart > 220) { s.lastHeart = now; spawn(p.x, p.y, "heart", 1); }
@@ -101,11 +114,15 @@ export function Face({ mode, expression, gaze, reducedMotion = false, blinkEvery
 
   return (
     <div ref={box} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onPointerLeave={onUp}
-      style={{ position: "relative", width: "100%", height: "100%", touchAction: "none" }}>
+      style={{ position: "relative", width: "100%", height: "100%", touchAction: "none", background: MODE_BG[mode], overflow: MODE_BG[mode] ? "hidden" : undefined }}>
       {/* miring kepala sesekali (idle) + squash saat disentuh */}
       <motion.div animate={squash} style={{ width: "100%", height: "100%" }}>
         <motion.div animate={{ rotate: alive ? idle.tilt : 0 }} transition={SPRING.tilt} style={{ width: "100%", height: "100%" }}>
-          {mode === "eyes" ? <EyesFace {...props} /> : <CareFace {...props} />}
+          {mode === "eyes" ? <EyesFace {...props} />
+            : mode === "led" ? <LedFace {...props} speaking={speaking} />
+            : mode === "ecg" ? <EcgFace {...props} speaking={speaking} />
+            : mode === "geo" ? <GeoFace {...props} speaking={speaking} />
+            : <CareFace {...props} />}
         </motion.div>
       </motion.div>
       <AnimatePresence>

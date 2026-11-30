@@ -2,6 +2,7 @@
  * Klip suara robot (jalankan lewat `npm run voice -- <perintah>`):
  *   script [--missing]        → tulis rekaman/elevenlabs-script-N.txt: semua kalimat berurutan dipisah <break>, dibagi per ±4.500 karakter
  *                               (tempel tiap bagian di web ElevenLabs dengan SATU suara & pengaturan yang sama, unduh MP3 berurutan)
+ *   (rekaman tanpa jeda <break>: python3 scripts/align.py <mp3> <skrip> ... lalu split --tempo=1 --cuts=rekaman/cuts.json)
  *   split <file.mp3...> [--missing] [--tempo=0.85] [--skip="A.|B."] → perlambat (nada tetap), potong hasil ElevenLabs (urutan file = urutan bagian) jadi klip per kalimat (.m4a, macOS `afconvert`), lalu manifest
  *   check                     → kalimat yang belum punya klip + klip yatim (tidak dipakai lagi)
  *   list                      → tulis rekaman/phrases.csv (id, teks layar, teks diucapkan)
@@ -42,6 +43,11 @@ const skipArg = process.argv.find((a) => a.startsWith("--skip="))?.slice(7);
 const skip = new Set((skipArg ?? "").split("|").map((x) => x.trim()).filter(Boolean).map(phraseKey));
 const phrases = (missingOnly ? allList.filter((p) => !hasClip(p)) : allList).filter((p) => !skip.has(phraseKey(p)));
 /** Tempo klip (1 = asli). Bawaan 0,85 = 15% lebih pelan dari hasil ElevenLabs, nada tetap (scripts/tempo.swift). */
+/** --align: potong dengan mencocokkan panjang kalimat (untuk rekaman tanpa jeda 1,5 dtk). --ref=<folder klip lama> = acuan panjang. */
+const ALIGN = process.argv.includes("--align");
+/** --cuts=<json>: batas hasil penjajaran eksternal (scripts/align.py): [{cuts: [[mulaiCelahDtk, akhirCelahDtk], ...]}] per berkas. */
+const CUTS = process.argv.find((a) => a.startsWith("--cuts="))?.slice(7);
+const REF = process.argv.find((a) => a.startsWith("--ref="))?.slice(6);
 const TEMPO = Number(process.argv.find((a) => a.startsWith("--tempo="))?.slice(8) ?? process.env.VOICE_TEMPO ?? 0.85);
 
 function writeList() {
@@ -216,9 +222,36 @@ function split(files: string[]) {
       runs.push({ a: i, b: j }); i = j;
     }
     const need = phrases.length - 1;
+    if (CUTS) {
+      const spec = JSON.parse(readFileSync(CUTS, "utf8")) as { cuts: [number, number][] }[];
+      const fr = Math.round(1 / 0.01), out: { a: number; b: number }[] = [];
+      let off = 0;
+      spec.forEach((f, i) => {
+        for (const [a, b] of f.cuts) out.push({ a: off + Math.round(a * fr), b: off + Math.round(b * fr) });
+        const len = Math.floor(parts[i * 2].length / win);
+        let e = off + len - 1; while (e > off && !loud[e]) e--;
+        off += len + Math.floor(parts[i * 2 + 1].length / win);
+        if (i < spec.length - 1) { let nb = off; while (nb < loud.length && !loud[nb]) nb++; out.push({ a: e + 1, b: nb }); }
+      });
+      if (out.length !== need) { console.error(`cuts ${out.length} ≠ ${need}`); process.exit(1); }
+      emit(out, first, last);
+      writeManifest();
+      return;
+    }
+    if (ALIGN) {
+      // --align: rekaman tanpa jeda <break> → batas dipilih dengan mencocokkan panjang tiap kalimat (lihat alignCuts)
+      const cutsA = alignCuts(rms, thr, first, last, parts, rate, win);
+      emit(cutsA.map((c) => ({ a: c.a, b: c.b })), first, last);
+      return;
+    }
     if (runs.length < need) { console.error(`hanya ${runs.length + 1} potongan suara terdeteksi, butuh ${phrases.length}. Pastikan semua kalimat skrip ikut tergenerate.`); process.exit(1); }
     const cuts = [...runs].sort((x, y) => (y.b - y.a) - (x.b - x.a)).slice(0, need).sort((x, y) => x.a - y.a);
     const weakest = Math.min(...cuts.map((c) => c.b - c.a)) * 10, nextGap = runs.length > need ? [...runs].sort((x, y) => (y.b - y.a) - (x.b - x.a))[need] : null;
+    emit(cuts, first, last);
+    console.log(`\njeda pemisah terpendek ${weakest} ms${nextGap ? `; jeda non-pemisah terpanjang ${(nextGap.b - nextGap.a) * 10} ms` : ""}.`);
+    if (nextGap && (nextGap.b - nextGap.a) * 10 > weakest * 0.7) console.warn("PERINGATAN: jeda pemisah dan jeda dalam kalimat mirip panjangnya, cek urutan klip (dengarkan beberapa).");
+    writeManifest();
+    function emit(cuts: { a: number; b: number }[], first: number, last: number) {
     const bounds = [first, ...cuts.flatMap((c) => [c.a, c.b]), last + 1];
     const pad = Math.round(0.12 / 0.01), tail = Math.round(0.2 / 0.01);
     console.log("no  durasi  kalimat");
@@ -236,10 +269,91 @@ function split(files: string[]) {
       execFileSync("afconvert", ["-f", "m4af", "-d", "aac", "-b", "96000", wav, `${DIR}/${id}.m4a`]);
       console.log(`${String(k + 1).padStart(2)}  ${(seg.length / rate).toFixed(2)}s  ${phrases[k]}`);
     }
-    console.log(`\njeda pemisah terpendek ${weakest} ms${nextGap ? `; jeda non-pemisah terpanjang ${(nextGap.b - nextGap.a) * 10} ms` : ""}.`);
-    if (nextGap && (nextGap.b - nextGap.a) * 10 > weakest * 0.7) console.warn("PERINGATAN: jeda pemisah dan jeda dalam kalimat mirip panjangnya, cek urutan klip (dengarkan beberapa).");
-    writeManifest();
+    if (ALIGN) writeManifest();
+    }
   } finally { rmSync(tmp, { recursive: true, force: true }); }
+}
+
+/** Perkiraan panjang relatif tiap kalimat: dari klip lama (--ref) bila ada, selain itu jumlah suku kata teks yang diucapkan. */
+function weights(): number[] {
+  const syl = (p: string) => (speakable(p).toLowerCase().match(/[aiueo]+/g) ?? []).length + 0.6 * (p.match(/[,.:?]/g) ?? []).length;
+  const ref = REF ? phrases.map((p) => {
+    const f = ["m4a", "mp3"].map((x) => `${REF}/${clipId(p)}.${x}`).find(existsSync);
+    if (!f) return null;
+    const m = execFileSync("afinfo", [f]).toString().match(/estimated duration: ([\d.]+)/);
+    return m ? Math.max(0.25, Number(m[1]) - 0.3) : null;
+  }) : phrases.map(() => null);
+  const ratio = (() => { const r = phrases.map((p, i) => (ref[i] ? ref[i]! / syl(p) : null)).filter((x): x is number => !!x); return r.length ? r.sort((a, b) => a - b)[r.length >> 1] : 0.2; })();
+  return phrases.map((p, i) => ref[i] ?? syl(p) * ratio);
+}
+
+/**
+ * Pemotongan dengan penjajaran (DP): tiap berkas = satu bagian skrip (chunks()), batas kalimat dipilih dari celah hening
+ * sehingga panjang tiap potongan paling cocok dengan perkiraan, celah panjang lebih disukai sebagai batas, dan celah panjang
+ * di dalam satu kalimat dihukum. Skala kecepatan bicara dikalibrasi ulang beberapa kali.
+ */
+function alignCuts(rms: number[], thr: number, _first: number, _last: number, files: Int16Array[], rate: number, win: number) {
+  const w = weights();
+  const groups = chunks().map((g) => g.length);
+  if (groups.reduce((a, b) => a + b, 0) !== phrases.length) throw new Error("jumlah kalimat bagian tidak cocok");
+  const nFiles = files.length / 2; // parts berisi [audio, hening 1,5 dtk] per berkas
+  if (nFiles !== groups.length) { console.error(`butuh ${groups.length} berkas (satu per bagian skrip), dapat ${nFiles}`); process.exit(1); }
+  const loud = rms.map((v) => v > thr);
+  const out: { a: number; b: number }[] = [];
+  let frame = 0, idx = 0;
+  for (let f = 0; f < nFiles; f++) {
+    const len = Math.floor(files[f * 2].length / win), lo = frame, hi = frame + len; // rentang berkas ini (frame)
+    frame += len + Math.floor(files[f * 2 + 1].length / win);
+    let s0 = lo; while (s0 < hi && !loud[s0]) s0++;
+    let s1 = hi - 1; while (s1 > s0 && !loud[s1]) s1--;
+    const gaps: { a: number; b: number }[] = [];
+    for (let i = s0; i <= s1; i++) { if (loud[i]) continue; let j = i; while (j <= s1 && !loud[j]) j++; if (j - i >= 4) gaps.push({ a: i, b: j }); i = j; }
+    const n = groups[f], ww = w.slice(idx, idx + n);
+    const G = gaps.length;
+    // prefiks hukuman celah dalam kalimat (kelebihan di atas 250 ms)
+    const pen = [0]; for (const g of gaps) pen.push(pen[pen.length - 1] + Math.max(0, g.b - g.a - 25));
+    let scale = (s1 - s0) * 0.8 / ww.reduce((a, b) => a + b, 0) / 100; // detik per satuan bobot → frame
+    let pick: number[] = [];
+    for (let iter = 0; iter < 4; iter++) {
+      const exp = ww.map((x) => x * scale * 100);
+      const segCost = (k: number, a: number, b: number, gi: number, gj: number) => {
+        const d = Math.max(1, b - a);
+        const r = Math.log(d / exp[k]);
+        return 6 * r * r + 0.08 * (pen[gj] - pen[gi + 1 > gj ? gj : gi + 1]);
+      };
+      const bonus = (g: { a: number; b: number }) => 0.25 * Math.min(g.b - g.a, 80) / 10;
+      // dp[k][j]: kalimat 0..k selesai dengan celah j sebagai batas setelah kalimat k
+      const INF = 1e18;
+      const dp: Float64Array[] = [], from: Int32Array[] = [];
+      for (let k = 0; k < n - 1; k++) {
+        dp.push(new Float64Array(G).fill(INF)); from.push(new Int32Array(G).fill(-1));
+        for (let j = 0; j < G; j++) {
+          if (k === 0) { dp[0][j] = segCost(0, s0, gaps[j].a, -1, j) - bonus(gaps[j]); continue; }
+          for (let i = Math.max(0, j - 30); i < j; i++) {
+            if (dp[k - 1][i] >= INF) continue;
+            const c = dp[k - 1][i] + segCost(k, gaps[i].b, gaps[j].a, i, j) - bonus(gaps[j]);
+            if (c < dp[k][j]) { dp[k][j] = c; from[k][j] = i; }
+          }
+        }
+      }
+      let best = INF, bj = -1;
+      if (n === 1) pick = [];
+      else {
+        for (let j = 0; j < G; j++) { if (dp[n - 2][j] >= INF) continue; const c = dp[n - 2][j] + segCost(n - 1, gaps[j].b, s1 + 1, j, G); if (c < best) { best = c; bj = j; } }
+        pick = []; for (let k = n - 2, j = bj; k >= 0; j = from[k][j], k--) pick.unshift(j);
+      }
+      const bounds = [s0, ...pick.flatMap((j) => [gaps[j].a, gaps[j].b]), s1 + 1];
+      let speech = 0; for (let k = 0; k < n; k++) speech += bounds[k * 2 + 1] - bounds[k * 2];
+      scale = speech / ww.reduce((a, b) => a + b, 0) / 100;
+    }
+    // laporan rasio (potongan jauh dari perkiraan = curiga)
+    const bounds = [s0, ...pick.flatMap((j) => [gaps[j].a, gaps[j].b]), s1 + 1];
+    for (let k = 0; k < n; k++) { const r = (bounds[k * 2 + 1] - bounds[k * 2]) / (ww[k] * scale * 100); if (r < 0.6 || r > 1.6) console.warn(`  cek: "${phrases[idx + k]}" rasio ${r.toFixed(2)}`); }
+    out.push(...pick.map((j) => gaps[j]));
+    if (f < nFiles - 1) { let nb = frame; while (nb < loud.length && !loud[nb]) nb++; out.push({ a: s1 + 1, b: nb }); } // batas antar berkas
+    idx += n;
+  }
+  return out;
 }
 
 loadEnv();
