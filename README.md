@@ -1,91 +1,186 @@
+<div align="center">
+
+<img src="docs/readme/nevo-head.png" width="120" alt="Kepala robot NEVO" />
+
 # NEVO HMI
 
-Antarmuka tablet di kepala robot pengantar obat NEVO: **wajah ekspresif**, panduan aturan pakai, serah-terima steril (tanpa sentuh), video call dokter. Desain: [`medical-delivery-system/docs/hmi/DESAIN-HMI.md`](https://github.com/finalProject-MedicalSoftware/medical-delivery-system) (disetujui 2026-11-18).
+**Wajah dan layar pasien di kepala robot pengantar obat NEVO.**
+Robot tiba di kamar, menyapa pasien, menjelaskan cara pakai tiap obat dengan animasi dan suara,
+lalu menunggu pasien mengambil obatnya sendiri, tanpa sentuhan dan tanpa perawat ikut masuk ke ruang isolasi.
 
-## Status
-| Tahap | Isi | Status |
+<img src="docs/readme/hero-care.gif" width="640" alt="Wajah Care berkedip dan melirik" />
+
+React · TypeScript · Vite · Remotion · three.js · MediaPipe · Capacitor (APK Android)
+
+</div>
+
+---
+
+## Isi
+
+- [Wajah robot](#wajah-robot)
+- [Alur di kamar pasien](#alur-di-kamar-pasien)
+- [Penjelasan cara pakai obat](#penjelasan-cara-pakai-obat)
+- [Suara](#suara)
+- [Pengaturan](#pengaturan)
+- [Menjalankan](#menjalankan)
+- [Sambungan ke robot](#sambungan-ke-robot)
+- [Struktur kode](#struktur-kode)
+- [Prinsip](#prinsip)
+
+## Wajah robot
+
+Ada lima mode wajah, dipilih di **Pengaturan → Suara & layar → Wajah robot**. Pilihan tersimpan di tablet.
+
+<img src="docs/readme/modes.png" alt="Lima mode wajah: Care, Klasik NEVO, Matriks LED, Garis EKG, Geometri" />
+
+| Mode | Gaya | Dari mana idenya |
 |---|---|---|
-| **M1** | wajah NEVO (mata pil berpendar, alis melengkung, kedip ±2 dtk, mata mengikuti pointer) + mode `emoji`, 17 ekspresi, mesin status, simulator | **selesai (direvisi)** |
-| **M2** | alur tiba → sapaan → penjelasan tiap obat (animasi) → putar → tunggu → terima kasih/tidak diambil; privasi layar | **selesai** |
-| **M3** | sambungan robot: WS lokal (8765) dan gateway (`SI UI`), robot simulasi reaktif | **selesai** (belum diuji dengan robot/Postman) |
-| M4 | kamera tablet: kehadiran, mata mengikuti orang, isyarat tangan | berikutnya (butuh keputusan pustaka deteksi) |
-| M5 | video call dokter (WebRTC; signaling lewat gateway) | menunggu HTTPS + signaling dari rekan |
-| M6 | mode wajah `friendly` dan `realistic` | |
-| M7 | Capacitor + Gradle APK, mode kiosk | menunggu versi Android tablet |
+| **Care** (default) | mata pil berpupil, alis, mulut, iris berubah warna sesuai perasaan | karakter ramah untuk pasien |
+| **Klasik NEVO** | mata pil berpendar dan alis melengkung | bahasa visual NEVO pertama |
+| **Matriks LED** | 30×20 titik LED, ekspresi dari titik yang menyala | papan nomor antrean di rumah sakit |
+| **Garis EKG** | satu garis detak jantung; mata = kompleks QRS, mulut = jejak pulsa | monitor pasien |
+| **Geometri** | lingkaran, setengah lingkaran, persegi, dua warna NEVO | poster datar tanpa efek cahaya |
+
+Semua mode memakai 17 ekspresi yang sama (ramah, senang, sedih, bingung, terkejut, tidur, berputar, menelepon, dan lainnya):
+
+<img src="docs/readme/expressions.gif" alt="Ekspresi berganti di kelima mode" />
+
+<table>
+<tr>
+<td align="center"><img src="docs/readme/idle-ecg.gif" width="380" alt="Mode Garis EKG hidup" /><br /><sub>Garis EKG: batang penyapu monitor dan kedip</sub></td>
+<td align="center"><img src="docs/readme/idle-led.gif" width="380" alt="Mode Matriks LED hidup" /><br /><sub>Matriks LED: titik menyala dan mati seperti LED sungguhan</sub></td>
+</tr>
+</table>
+
+**Wajah selalu hidup.** Mata berkedip dengan jeda acak dan mengikuti orang di depan kamera (MediaPipe). Saat robot berbicara, mulut ikut bergerak.
+
+**Bisa disentuh:**
+
+| Sentuhan | Reaksi | Bunyi |
+|---|---|---|
+| ketuk sekali | senang, percikan | pop |
+| ketuk 3 kali cepat | jatuh hati, hati beterbangan | denting |
+| ketuk 6 kali | pusing | boing |
+| elus (geser sambil menekan) | meleleh senang | denting |
+| ketuk saat tidur | kaget, lalu tidur lagi | terbangun |
+
+## Alur di kamar pasien
+
+Kamar isolasi digambar dalam 3D (three.js). Siang dan malam mengikuti jam tablet.
+
+<img src="docs/readme/world-3d.png" alt="Adegan 3D: robot tiba, berputar, pasien mengambil obat, terima kasih" />
+
+1. **Tiba**: robot menyapa dan meminta pasien menunjukkan **gelang QR** ke kamera. Data obat baru tampil setelah gelang cocok.
+2. **Menjelaskan**: tiap obat dijelaskan cara pakai, berapa kali sehari, sebelum/sesudah makan, dan berapa lama. Pasien bisa minta diulang, atau melambaikan tangan untuk **memanggil dokter** lewat video call.
+3. **Berputar 180°**: laci obat di punggung robot menghadap pasien.
+4. **Menunggu diambil**: pengingat lembut di 60 detik, batas tampilan 120 detik.
+5. **Terima kasih** atau **tidak diambil** (perawat diberi tahu). Serah-terima selalu oleh manusia; tidak ada perpindahan otomatis dari "tiba" ke "diserahkan".
+
+**Henti darurat** (`EMERGENCY_STOP`) menutup seluruh layar tanpa animasi sampai perawat melepasnya.
+
+## Penjelasan cara pakai obat
+
+Animasi mengikuti data obat dari SIMRS. Bentuk dan warna obat diambil dari nama obatnya (kapsul Amoxicillin merah-putih, tablet CTM kuning, vial, ampul, infus), lalu jumlah dan caranya diperagakan: diminum, dikunyah, dilarutkan, diteteskan, dioles, dihirup, atau disuntik oleh perawat.
+
+<img src="docs/readme/recipe-oral.gif" width="560" alt="Peragaan minum 1 tablet dengan air" />
+
+Kartu dibuat dengan Remotion, jadi setiap frame bisa diperiksa satu per satu (lihat [rute QA](#rute-qa)).
+
+## Suara
+
+- **Ucapan**: klip rekaman ElevenLabs di `public/voice/` (daftar di `manifest.json`). Tidak ada TTS di tablet; kalimat yang belum direkam hanya tampil sebagai teks.
+- **Efek suara**: 33 bunyi di `public/sfx/`, dirender dengan [earshot](https://github.com/Leonxlnx/earshot) (MIT) dan dibuat ulang dengan `scripts/sfx.sh`. Ada bunyi untuk tiap status robot, perintah, sentuhan wajah, dan gerakan dalam adegan (ambil obat, menelan, mengunyah, tablet larut, tetes, semprot, oles). Kalau berkas gagal dimuat, dipakai nada WebAudio cadangan, jadi robot tidak pernah bisu.
+
+Semua bunyi bisa dicoba satu per satu di **Pengaturan → Suara & layar**.
+
+## Pengaturan
+
+Pengaturan dibuka lewat **Mode Perawat**: tekan tahan pojok layar 2 detik atau ketuk 5 kali, lalu masukkan PIN.
+
+<img src="docs/readme/settings-sound.png" alt="Pengaturan: layar, wajah robot, suara" />
+
+<table>
+<tr>
+<td><img src="docs/readme/settings-connection.png" alt="Pengaturan koneksi dan pairing" /></td>
+<td><img src="docs/readme/settings-diagnostics.png" alt="Pengaturan diagnostik" /></td>
+</tr>
+<tr>
+<td align="center"><sub>Koneksi: pairing tablet dengan kode 6 digit</sub></td>
+<td align="center"><sub>Diagnostik</sub></td>
+</tr>
+</table>
+
+| Kelompok | Menu |
+|---|---|
+| Sambungan | Koneksi (gateway / WS lokal, pairing kode 6 digit), USB |
+| Pengalaman | Suara & layar (kecerahan, suasana kamar 3D, kedip, mode wajah, volume, uji bunyi), Kamera & gerak, Panggilan dokter |
+| Sistem | Keamanan (PIN perawat), Diagnostik, Pengembang |
 
 ## Menjalankan
+
 ```sh
 npm install
-npm run dev          # http://localhost:5175  (simulator: panel kontrol + layar)
-npm test             # 38 tes
-npm run build        # tsc + vite build
+npm run dev          # http://localhost:5175
+npm test             # vitest, 123 tes
+npm run typecheck
+npm run build        # tsc + vite build → dist/
+npm run fake-robot   # robot tiruan untuk uji tanpa robot fisik
+npm run android:apk  # build + cap sync + gradlew assembleDebug
 ```
-- **Simulator** `/`: pilih mode wajah, **Jalankan demo** (robot berangkat → tiba → HMI menjelaskan obat → robot simulasi berputar/menunggu/obat diambil), paksa state, semua ekspresi, log frame dua arah. Gerakkan pointer di layar: mata mengikuti.
-- **Kiosk** (layar pasien): `?view=face&mode=eyes|emoji`; tersambung WS lokal robot: `&link=local&ws=ws://IP:8765&robot=TFRB5&ui=TFUI5`; QA visual satu layar: `&state=PRESENTING` (memakai BRIEF contoh) atau `&expr=happy`.
-- **Docker** (statis): `docker build -t nevo-hmi . && docker run -p 3200:80 nevo-hmi`.
 
-## Sambungan robot (M3)
+APK debug ada di `android/app/build/outputs/apk/debug/app-debug.apk` (pasang dengan `adb install -r app-debug.apk`). Uji dengan Postman dan langkah APK lengkap ada di [`docs/UJI-POSTMAN-DAN-APK.md`](docs/UJI-POSTMAN-DAN-APK.md).
+
+**Docker (statis):** `docker build -t nevo-hmi . && docker run -p 3200:80 nevo-hmi`
+
+### Rute QA
+
+| URL | Isi |
+|---|---|
+| `/` | aplikasi tablet (kiosk): layar penuh wajah dan presentasi |
+| `?layout=sidebar&settings=sound` | Pengaturan ditambatkan di samping, langsung ke menu tertentu |
+| `?expr=happy` · `?state=WAITING_PICKUP` | paksa ekspresi atau state robot |
+| `?link=local&ws=ws://IP:8765&robot=TFRB5&ui=TFUI5` | sambungan QA (tidak disimpan) |
+| `?view=scene&s=arrive` (juga `rotate`, `pickup`, `thanks`, `notCollected`, `call`) | adegan 3D (`&ui=0` menyembunyikan tombol) |
+| `?view=scene&s=recipe&r=ORAL&f=250&u=tablet` | kartu cara pakai, berhenti di frame `f` |
+| `?view=scene&s=what` (juga `times`, `meal`, `calendar`, `special`) | kartu animasi lain |
+
+## Sambungan ke robot
+
 | Mode | Jalur | Catatan |
 |---|---|---|
-| Simulasi | tanpa jaringan | demo di simulator |
-| WS lokal robot | `ws://<robot>:8765` | frame `{code,data}` apa adanya; tanpa handshake; jalur utama di robot |
-| Gateway | `ws://<host>:8083/ws/v1/deliveries` | HMI = sesi `SI UI {ui_id, token}`; menerima uplink robot, mengirim `PRESENT_DONE`/`CALL_STATE` |
+| Simulasi | tanpa jaringan | demo lengkap di tablet |
+| WS lokal robot | `ws://<robot>:8765` | frame `{code,data}` apa adanya; jalur utama di robot |
+| Gateway | `ws://<host>:8083/ws/v1/deliveries` | sesi `SI UI {ui_id, token}`; token perangkat dari pairing kode 6 digit |
+| USB | plugin native `UsbWs` | tablet tersambung kabel ke robot |
 
-Token gateway dikirim di dalam pesan SI (bukan URL) dan **tidak disimpan**. Frame milik robot lain (`robot_id` berbeda) diabaikan; `ERROR` gateway (`data.error`) menjadi galat sambungan, bukan state robot.
+Token dikirim di dalam pesan `SI`, tidak lewat URL, dan di log hanya ditampilkan 4 karakter pertamanya. Frame milik robot lain (`robot_id` berbeda) diabaikan.
 
-## Frame (uji dengan Postman sebagai robot, mode Gateway)
-Robot (Postman WebSocket ke gateway) mengirim `SI ROBOT` lalu frame uplink; HMI (mode Gateway) menerimanya:
-```
-{"code":"SI","data":{"type":"ROBOT","robot_id":"TFRB5"}}
-{"code":"ACK","data":{"robot_id":"TFRB5","command_id":"OP","status":"ENQUEUED"}}
-{"code":"POSITION","data":{"robot_id":"TFRB5","x":1.2,"y":0.4,"battery":82}}
-{"code":"BRIEF","data":{"robot_id":"TFRB5","sequence":1,"items":[ ...items[] SIMRS dengan dose... ]}}
-{"code":"GOAL_COMPLETE","data":{"robot_id":"TFRB5","sequence":1}}
-{"code":"PHASE","data":{"robot_id":"TFRB5","sequence":1,"phase":"ROTATING|WAITING_PICKUP|COLLECTED|NOT_COLLECTED|IDLE"}}
-```
-HMI membalas `PRESENT_DONE {robot_id, ui_id, sequence}` saat selesai menjelaskan obat (gateway meneruskan ke robot; `PRESENT_DONE`/`CALL_STATE` diizinkan tanpa `ALLOW_ROBOT_MOTION`). Contoh `BRIEF` lengkap: `src/sim/demo.ts` (`SAMPLE_BRIEF`).
+**Uplink yang dimengerti:** `READY`/`INIT`, `POSITION` (baterai), `BRIEF` (daftar obat dari SIMRS), `GOAL_COMPLETE{sequence}`, `PHASE{phase}` (`ARRIVED|PRESENTING|ROTATING|WAITING_PICKUP|COLLECTED|NOT_COLLECTED|IDLE`), `ROBOT_STUCK`, `EMERGENCY_STOP`, `ERROR`.
+**Downlink dari HMI:** `PRESENT_DONE{sequence}`, `PICKUP_CONFIRM`, `CALL_STATE`, `HMI_REPORT`.
+Contoh `BRIEF` lengkap ada di `src/sim/demo.ts` (`SAMPLE_BRIEF`). Kontrak lengkapnya di repo induk: `docs/api-contracts/hmi.md`.
 
-## Struktur
-- `src/face/` — `expressions.ts` (model ekspresi mata), `EyesFace.tsx`, `emojiModel.ts` + `EmojiFace.tsx`, `Face.tsx` (pemilih mode), `useIdleLife.ts` (kedip ±2 dtk, pandangan).
-- `src/states/machine.ts` — `reduce(state, frame, now)`: frame robot → state; `BRIEF` disimpan dan dibuang saat robot berangkat; tidur 15 mnt; baterai < 20 %; **privasi** `shouldShowPatientData`.
-- `src/meds/` — `types.ts` (`Brief`, `parseBrief`), `steps.ts` (obat → langkah animasi), `timeline.ts` (sapaan → obat → selesai).
-- `src/scenes/` — adegan SVG: perawat→pasien, obat+cara pakai (minum/kunyah/larut/tetes/oles/hirup/suntik), jadwal harian, makan, kalender, obat khusus, putar robot, ambil obat, terima kasih, tidak diambil, telepon.
-- `src/Stage.tsx` — menyusun wajah + adegan sesuai state; hitung mundur pengambilan (pengingat 60 dtk, batas 120 dtk tampilan).
-- `src/link/robotLink.ts` — WS lokal/gateway, klasifikasi frame, reconnect. `src/useHmi.ts` — satu pintu frame (jaringan + simulator).
-- `src/sim/` — skrip demo, `SAMPLE_BRIEF`, simulator.
+## Struktur kode
+
+| Folder | Isi |
+|---|---|
+| `src/face/` | mode wajah (`CareFace`, `EyesFace`, `LedFace`, `EcgFace`, `GeoFace`), `expressions.ts` (17 ekspresi), `glyph.ts` (ekspresi ringkas untuk LED/EKG/Geometri), `Face.tsx` (pemilih mode + reaksi sentuh), `useIdleLife.ts` |
+| `src/states/` | `machine.ts`: frame robot → state, privasi `shouldShowPatientData` |
+| `src/meds/` | `BRIEF` → langkah penjelasan → garis waktu presentasi |
+| `src/cards/` | kartu Remotion: `RecipeStory` (peragaan cara pakai + `sceneCues`), `MotionCard` |
+| `src/world3d/` | kamar isolasi 3D, robot, karakter pasien dan perawat |
+| `src/audio/` | klip suara (`useVoice`, `phrases`), efek suara (`sfx.ts`) |
+| `src/link/` · `src/useHmi.ts` | WS lokal, gateway, USB, reconnect; satu pintu frame |
+| `src/vision/` | kamera MediaPipe: kehadiran, arah pandang, lambaian |
+| `src/call/` | video call dokter (WebRTC, signaling lewat gateway) |
+| `src/settings/` · `src/nurse/` | Pengaturan bersubmenu dan Mode Perawat (PIN) |
+| `brand/` | logo sumber + `render.py` (ikon Android, splash, favicon, kepala tanpa latar) |
+| `scripts/` | `voice.ts` (klip suara), `sfx.sh` (efek suara), `fake-robot.mjs`, `prepare-vision.mjs` |
 
 ## Prinsip
-Layar koridor = wajah saja; data obat baru muncul saat robot `ARRIVED`/`PRESENTING`/`WAITING_PICKUP`. Tidak merekam, tidak mengenali identitas. Hormati `prefers-reduced-motion`. Frame tak dikenal diabaikan.
 
-## Frame yang dimengerti (M1)
-`ACK{command_id:"OP",status:"ENQUEUED"}`, `POSITION`, `GOAL_COMPLETE{sequence}`, `PHASE{phase}` (`IDLE|ARRIVED|PRESENTING|IN_CALL|ROTATING|WAITING_PICKUP|COLLECTED|NOT_COLLECTED`), `ROBOT_STUCK`, `ERROR`, `READY`, baterai di `data.battery`. `PHASE` dan `BRIEF` adalah permintaan baru untuk dev robotik (lihat `docs/untuk-dev-robotik/GERAK-PUTAR-DAN-SERAH-TERIMA.md`).
-
-## Revisi 2026-11-19 (M1–M5 sisi HMI)
-
-- **Bug sisa ekspresi** (air mata/tanda marah menempel) diperbaiki: aksen tidak lagi memakai `AnimatePresence`.
-- **Mode berputar**: tanda sinyal chevron merah di sisi layar + mata menoleh kiri-kanan (bukan busur di bawah mata).
-- **Adegan 3D isometrik** (`src/scenes/iso/`, kit skill `anatomy`): `RotateScene` = kamera mengorbit 180° (tray di belakang robot berputar ke pasien); `PickupScene` = tangan masuk dari belakang, meraih dan menarik obat.
-- **Layar penuh**: default = wajah saja. **Klik dua kali** (ketuk dua kali) layar membuka pengaturan; `?layout=sidebar` memakai tata letak simulator lama. Mode wajah dan sambungan lokal tersimpan, sambung otomatis.
-- **Panggilan video** (`src/call/`): sinyal `CALL_REQUEST/ACCEPT/DECLINE/SIGNAL/END` lewat gateway; dokter = pengirim offer, HMI menjawab; pasien bisa memulai ("Panggil dokter", dokter menerima di web, offer dibuat setelah `CALL_ACCEPT`). Uji tanpa dokter nyata: tombol "Dokter tiruan menelepon" (loopback). Butuh HTTPS atau localhost. `iceServers` dari pengaturan (JSON), tanpa hardcode.
-- Belum: M4 kamera (MediaPipe), M6 mode friendly/realistic, M7 APK.
-
-## Revisi 2 (2026-11-19)
-- **Wajah "Lensa"** (default, desain sendiri, `src/face/LensFace.tsx` + `lensModel.ts`): mata lensa squircle, pupil gelap + kilau terpisah (tidak menyatu dengan mata), ekspresi dari kelopak (bukan alis), iris berubah warna (cyan/merah/biru/pink), mulut mungil. Mode "Klasik" (mata pil) tetap ada dengan warna mata digelapkan.
-- **Menu klik dua kali** layar penuh: rail Status / Sambungan / Wajah / Panggilan / Simulasi.
-- Baterai rendah kini berlaku juga dari state ERROR/SLEEPING; tombol "Baterai rendah"/"Galat" di simulator mereset ke IDLE dulu.
-
-## Revisi 3-4 (2026-11-19)
-- **Mode wajah**: `Care` (default; mata pil + pupil + alis + mulut + iris berwarna) dan `Klasik NEVO`. Robot 3D, Lensa, Emoji dihapus. Kilau putih Klasik kini ikut memipih saat kedip. **Kedip acak**: kiri/kanan bisa sendiri-sendiri, rata-rata tiap N detik (Pengaturan > Wajah).
-- **Animasi alur = motion graphic kamar isolasi RS** (`src/scenes/world/`, `flow.tsx`): pasien bermasker di tempat tidur, robot NEVO (tampak samping) tiba, berputar 180°, pasien berdiri mengambil obat dari tray belakang, terima kasih, tidak diambil (perawat datang), telepon dokter. Adegan anatomy 3D dihapus.
-- **Animasi obat mengikuti data SIMRS**: bentuk obat dari nama/satuan (kapsul Amoxicillin merah-putih, Omeprazole ungu-pink, tablet CTM kuning, vial, ampul, kantong infus), jumlah, kali/hari, makan, lama; pasien nyata mempraktikkan cara pakai. Katalog = seed SIMRS (`src/sim/catalog.ts`); pilih obat di Pengaturan > Obat.
-- **Pengaturan**: ketuk dua kali layar → PIN (bawaan 1234, 5 salah = kunci 30 dtk) → menu tema terang gaya NEVO app: Dasar (kecerahan, volume), Sambungan, Wajah, Kamera, Panggilan, Obat, Simulasi, Keamanan (ganti PIN), Tentang.
-- **M4 kamera** (`src/vision/`, MediaPipe, opt-in) dan panggilan video (`src/call/`) tetap.
-
-## Revisi 5 (2026-11-20)
-- Kedip hanya dua mata (kedip satu mata dihapus). Alis dan mulut di KEDUA mode kini selalu ada dan bergerak ala servo (spring kaku, kedutan alis acak, mulut bergerak bertahap saat robot bicara). Care: ekspresi senang tidak lagi ^^ (mata terbuka, pipi terangkat, pupil membesar).
-- Animasi: token gerak (`src/motion.ts`), peralihan adegan ala potongan video, kamera pelan, robot masuk dengan perlambatan + roda mengikuti jarak, **putaran robot sungguhan** (samping → depan → samping, `yaw`), orang bernapas.
-- Kamera M4: pelacakan mata lebih terlihat (gain besar, dihaluskan, ±12 fps, kamera menang atas pointer saat ada orang), pratinjau uji + titik hidung + saklar "balik arah".
-- Suara: ucapan Indonesia perangkat (`src/audio/`), teks dari data SIMRS (nama obat dinormalkan: 500mg → 500 miligram), durasi langkah menyesuaikan panjang ucapan, mulut robot bergerak saat bicara. Kecepatan/volume di Pengaturan > Dasar.
-- Kontrak SIMRS ↔ HMI: `src/meds/contract.test.ts` memastikan langkah animasi, caption, dan ucapan = kalimat `instructions` SIMRS untuk semua kombinasi dosis (resep lama tanpa `dose`: teks apa adanya; catatan dokter dibacakan).
-- PIN dimatikan secara bawaan (nyalakan di Pengaturan > Keamanan).
-- M7: Capacitor Android (`android/`), `npm run android:apk`, robot tiruan `npm run fake-robot`, panduan `docs/UJI-POSTMAN-DAN-APK.md`.
+- **Privasi**: layar di koridor hanya menampilkan wajah. Data obat muncul setelah robot tiba **dan** gelang pasien cocok. Tablet tidak merekam dan tidak mengenali identitas wajah.
+- **Data sintetis**: data demo bertanda `[MOCK]`/`SIMULATED` lewat kode.
+- **Tanpa hardcode**: alamat, port, dan token diatur lewat Pengaturan/env. Secret tidak pernah di-commit.
+- **Ramah gerak**: `prefers-reduced-motion` dihormati; animasi berhenti di frame akhir dan adegan tidak berbunyi.
+- Frame yang tidak dikenal diabaikan dengan aman.
