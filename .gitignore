@@ -25,4 +25,6 @@ coverage/
 *.tsbuildinfo
 .vite/
 
-/.impeccable
+./.impeccable
+# keluaran skill impeccable (screenshot review, design.json) — lokal saja
+.impeccable/
