@@ -298,6 +298,11 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
       )}
       <NurseHotspot hmi={hmi} onOpenSettings={onOpenSettings} actions={{
         clearEstop: onLocalFrame ? () => onLocalFrame({ code: ESTOP_CLEAR, data: {} }) : undefined,
+        emergencyStop: () => {
+          onSend("EMERGENCY_STOP", { reason: "HMI_PERAWAT" });
+          // Robot belum tentu memantulkan status henti: tampilkan layar henti darurat lokal sampai perawat menanganinya.
+          onLocalFrame?.({ code: "EMERGENCY_STOP", data: { reason: "Ditekan perawat di tablet" } });
+        },
         overrideIdentity: () => { setIdStatus("ok"); if (report.current) report.current.identity = { ...report.current.identity, verified: true, method: "nurse_override" }; },
         replayAll: () => goTo(0),
         callDoctor: onCallRequest ? () => { if (report.current) report.current.doctorCalled = true; onCallRequest(); } : undefined,

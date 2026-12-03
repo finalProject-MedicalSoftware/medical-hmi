@@ -17,6 +17,8 @@ const HOLD_MS = 2000;
 export interface NurseActions {
   /** henti darurat sudah ditangani perawat → layar kembali (frame lokal, tidak dikirim ke robot) */
   clearEstop?: () => void;
+  /** henti darurat perangkat lunak → EMERGENCY_STOP ke robot (gateway juga kirim TELEOP nol + INTERRUPT) */
+  emergencyStop?: () => void;
   overrideIdentity: () => void;
   replayAll: () => void;
   callDoctor?: () => void;
@@ -69,6 +71,7 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
               {hmi.brief?.patient && <p className="muted">Pasien: {hmi.brief.patient.initials || "-"}{hmi.brief.patient.allergies.length ? ` · Alergi: ${hmi.brief.patient.allergies.join(", ")}` : ""}</p>}
             </section>
             <section className="nurseActions">
+              {actions.emergencyStop && hmi.state !== "EMERGENCY_STOP" && <button className="estopClear" onClick={act(actions.emergencyStop)}>STOP DARURAT robot</button>}
               {hmi.state === "EMERGENCY_STOP" && actions.clearEstop && <button className="estopClear" onClick={act(actions.clearEstop)}>Henti darurat sudah ditangani</button>}
               <button onClick={act(actions.overrideIdentity)} disabled={!hmi.brief?.patient}>Identitas sudah saya cek (lewati scan)</button>
               <button onClick={act(actions.replayAll)} disabled={!hmi.brief}>Ulangi penjelasan dari awal</button>
