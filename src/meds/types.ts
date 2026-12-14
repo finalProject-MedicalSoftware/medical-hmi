@@ -29,9 +29,13 @@ export interface BriefItem {
  */
 export interface BriefPatient { mrnHash: string; initials: string; allergies: string[] }
 
+/** Letak obat di robot: tray 1 = atas, tray 2 = bawah; kompartemen 1–6 dari kiri ke kanan. 1 pasien = 1 kompartemen. */
+export interface BriefPlacement { tray: number; compartment: number }
+
 export interface Brief {
   sequence: number;
   items: BriefItem[];
+  placement?: BriefPlacement;
   /** Opsional (BRIEF lama tidak punya): tanpa ini langkah scan gelang dilewati. */
   patient?: BriefPatient;
   /** URL jadwal minum obat untuk keluarga (bertoken, dari SIMRS); ditampilkan sebagai QR di akhir. */
@@ -91,5 +95,21 @@ export function parseBrief(data: unknown): Brief | null {
   if (!items.length) return null;
   const patient = parsePatient(d.patient);
   const scheduleUrl = typeof d.scheduleUrl === "string" && /^https?:\/\//.test(d.scheduleUrl) ? d.scheduleUrl : undefined;
-  return { sequence: isNum(d.sequence) ? d.sequence : 1, items, ...(patient ? { patient } : {}), ...(scheduleUrl ? { scheduleUrl } : {}) };
+  const placement = parsePlacement(d.placement);
+  return { sequence: isNum(d.sequence) ? d.sequence : 1, items, ...(patient ? { patient } : {}), ...(scheduleUrl ? { scheduleUrl } : {}), ...(placement ? { placement } : {}) };
+}
+
+export const TRAY_COUNT = 2;
+export const COMPARTMENTS_PER_TRAY = 6;
+
+function parsePlacement(raw: unknown): BriefPlacement | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { tray, compartment } = raw as Record<string, unknown>;
+  const ok = (v: unknown, max: number): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= max;
+  return ok(tray, TRAY_COUNT) && ok(compartment, COMPARTMENTS_PER_TRAY) ? { tray, compartment } : null;
+}
+
+/** "Tray 1 (atas) · Kompartemen 3" */
+export function placementText(p: BriefPlacement): string {
+  return `Tray ${p.tray} (${p.tray === 1 ? "atas" : "bawah"}) · Kompartemen ${p.compartment}`;
 }

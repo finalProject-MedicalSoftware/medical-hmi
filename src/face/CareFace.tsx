@@ -55,14 +55,11 @@ export function CareFace({ nested = false, expression, gaze = { x: 0, y: 0 }, bl
           <stop offset="0%" stopColor={t.mid} style={stop} />
           <stop offset="100%" stopColor={t.edge} style={stop} />
         </radialGradient>
-        <filter id="care-glow" x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur in="SourceGraphic" stdDeviation="3.2" result="b" />
-          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
-        </filter>
       </defs>
       <rect width={240} height={160} fill={COLORS.screen} />
 
-      <motion.g animate={reducedMotion ? {} : expression === "sleeping" ? { y: [0, 3.5, 0], opacity: [0.6, 1, 0.6] } : { y: [0, -1.8, 0], opacity: 1 }} transition={{ duration: expression === "sleeping" ? LOOP.sleepBreathe : LOOP.breathe, repeat: Infinity, ease: EASE.inOut }}>
+      {/* napas hanya saat tidur (makna: robot beristirahat); selain itu wajah diam, hidup dari kedip & tatapan */}
+      <motion.g animate={!reducedMotion && expression === "sleeping" ? { y: [0, 3.5, 0], opacity: [0.6, 1, 0.6] } : { y: 0, opacity: 1 }} transition={expression === "sleeping" && !reducedMotion ? { duration: LOOP.sleepBreathe, repeat: Infinity, ease: EASE.inOut } : { duration: DUR.base, ease: EASE.out }}>
         <motion.g animate={{ x: sweep ? [-6, 6, -6] : gx * 4, y: sweep ? 0 : gy * 3 }} transition={sweep ? { duration: LOOP.sweep, repeat: Infinity, ease: EASE.inOut } : look}>
           {([-1, 1] as const).map((side) => {
             const cx = CX + side * (p.gap / 2), cy = CY + p.dy;
@@ -74,7 +71,7 @@ export function CareFace({ nested = false, expression, gaze = { x: 0, y: 0 }, bl
             const pr = p.w * 0.24 * p.pupil;
             const id = `care-clip-${side}`;
             return (
-              <g key={side} filter="url(#care-glow)">
+              <g key={side}>
                 <clipPath id={id}><motion.path initial={false} animate={{ d }} transition={shut ? quick : soft} /></clipPath>
                 <motion.path data-part="eye" initial={false} animate={{ d }} transition={shut ? quick : soft} fill="url(#care-body)" />
                 <g clipPath={`url(#${id})`}>

@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Icon, type IconName } from "../ui/Icon";
-import { STATE_LABELS } from "../states/machine";
+import { EMPTY } from "../ui/empty";
+import { LOW_BATTERY_PCT, STATE_LABELS } from "../states/machine";
 import { ConnectionPage } from "./Connection";
 import { CallPage, CameraPage, DeveloperPage, DiagnosticsPage, SecurityPage, SoundDisplayPage, UsbPage } from "./Pages";
+import { AboutPage, MapPage, RobotPage, TrayPage } from "./RobotPages";
 import { LINK_LABEL, toneOf } from "./LinkFigure";
 import type { SettingsCtx } from "./context";
 import "./settings.css";
@@ -11,24 +13,27 @@ import "./settings.css";
  * Pengaturan tablet — struktur seperti pengaturan nevo-app/tifa-app (header brand + rail submenu + halaman),
  * dikembangkan untuk HMI medis. Dibuka dari Mode Perawat (PIN) atau ditambatkan di samping layar (?layout=sidebar).
  */
-export type SectionId = "connection" | "usb" | "sound" | "camera" | "call" | "security" | "diagnostics" | "developer";
+export type SectionId = "robot" | "map" | "tray" | "connection" | "usb" | "sound" | "camera" | "call" | "security" | "diagnostics" | "developer" | "about";
 const SECTIONS: { id: SectionId; label: string; icon: IconName; group: string }[] = [
+  { id: "robot", label: "Robot & baterai", icon: "battery", group: "Robot" },
+  { id: "map", label: "Peta & posisi", icon: "map", group: "Robot" },
+  { id: "tray", label: "Tray obat", icon: "list", group: "Robot" },
   { id: "connection", label: "Koneksi", icon: "link", group: "Sambungan" },
   { id: "usb", label: "USB", icon: "usb", group: "Sambungan" },
   { id: "sound", label: "Suara & layar", icon: "volume", group: "Pengalaman" },
   { id: "camera", label: "Kamera & gerak", icon: "camera", group: "Pengalaman" },
-  { id: "call", label: "Panggilan dokter", icon: "stethoscope", group: "Pengalaman" },
+  { id: "call", label: "Panggilan perawat", icon: "phone", group: "Pengalaman" },
   { id: "security", label: "Keamanan", icon: "lock", group: "Sistem" },
   { id: "diagnostics", label: "Diagnostik", icon: "activity", group: "Sistem" },
   { id: "developer", label: "Pengembang", icon: "wrench", group: "Sistem" },
+  { id: "about", label: "Tentang", icon: "info", group: "Sistem" },
 ];
 const KEY = "nevo-hmi-settings-tab";
-const GROUP_ICON: Record<string, IconName> = { Sambungan: "link", Pengalaman: "sparkle", Sistem: "shield" };
 
 
 function NevoMark() {
-  // kepala robot NEVO tanpa ubin (brand/nevo-logo-source.jpeg → brand/render.py → nevo-head.png, 256×187)
-  return <img src={`${import.meta.env.BASE_URL}brand/nevo-head.png`} alt="" width={48} height={35} style={{ objectFit: "contain" }} />;
+  // kepala robot NEVO tanpa ubin, dari ikon aplikasi "Kepala menyapa" (nevo-head.png, 256×174)
+  return <img src={`${import.meta.env.BASE_URL}brand/nevo-head.png`} alt="" width={48} height={33} style={{ objectFit: "contain" }} />;
 }
 
 export function Settings({ ctx, onClose, docked = false, initial }: { ctx: SettingsCtx; onClose?: () => void; docked?: boolean; initial?: SectionId }) {
@@ -37,7 +42,6 @@ export function Settings({ ctx, onClose, docked = false, initial }: { ctx: Setti
     try { const v = localStorage.getItem(KEY) as SectionId | null; return v && SECTIONS.some((s) => s.id === v) ? v : "connection"; } catch { return "connection"; }
   });
   const setTab = (t: SectionId) => { setTabState(t); try { localStorage.setItem(KEY, t); } catch { /* abaikan */ } };
-  const cur = SECTIONS.find((s) => s.id === tab)!;
   const { info, cfg } = ctx.hmi;
   const linkTone = cfg.transport === "sim" ? "idle" : toneOf(info.status);
   useEffect(() => {
@@ -51,6 +55,10 @@ export function Settings({ ctx, onClose, docked = false, initial }: { ctx: Setti
 
   const page = (() => {
     switch (tab) {
+      case "robot": return <RobotPage ctx={ctx} />;
+      case "map": return <MapPage ctx={ctx} />;
+      case "tray": return <TrayPage ctx={ctx} />;
+      case "about": return <AboutPage ctx={ctx} />;
       case "connection": return <ConnectionPage ctx={ctx} />;
       case "usb": return <UsbPage ctx={ctx} />;
       case "sound": return <SoundDisplayPage ctx={ctx} />;
@@ -72,16 +80,18 @@ export function Settings({ ctx, onClose, docked = false, initial }: { ctx: Setti
           <h1 className="nvTitle">Pengaturan</h1>
         </div>
         <div className="nvTopRight">
-          <span className="nvChip" data-tone="teal"><Icon name={GROUP_ICON[cur.group]} />{cur.group}</span>
           <span className="nvChip" data-state={linkTone} role="status" title="Status sambungan"><span className="nvDot" />{cfg.transport === "sim" ? "Mode simulasi" : LINK_LABEL[info.status]}</span>
-          <span className="nvChip"><Icon name="robot" />{cfg.robotId || "Robot —"} · {STATE_LABELS[ctx.hmi.hmi.state]}</span>
+          <span className="nvChip"><Icon name="robot" />{cfg.robotId || `Robot ${EMPTY}`} · {STATE_LABELS[ctx.hmi.hmi.state]}</span>
+          {(() => { const b = ctx.hmi.telemetry.battery ?? ctx.hmi.hmi.battery; return <span className="nvChip" data-state={b === null ? "idle" : b <= LOW_BATTERY_PCT ? "bad" : b <= 40 ? "warn" : "ok"} title="Baterai robot"><Icon name="battery" />{b === null ? EMPTY : `${Math.round(b)}%`}</span>; })()}
           {onClose && <button type="button" className="nvClose" onClick={onClose}>Tutup <Icon name="close" /></button>}
         </div>
       </header>
       <nav className="nvRail" aria-label="Submenu pengaturan">
         {SECTIONS.map((s, i) => {
           const gapBefore = i > 0 && SECTIONS[i - 1].group !== s.group;
-          const badge = s.id === "connection" && (linkTone === "warn" || linkTone === "bad") ? linkTone : s.id === "sound" && !ctx.voice.clips ? "warn" : null;
+          const bat = ctx.hmi.telemetry.battery ?? ctx.hmi.hmi.battery;
+          const badge = s.id === "connection" && (linkTone === "warn" || linkTone === "bad") ? linkTone : s.id === "sound" && !ctx.voice.clips ? "warn"
+            : s.id === "robot" && bat !== null && bat <= LOW_BATTERY_PCT ? "bad" : null;
           return (
             <span key={s.id} style={{ display: "contents" }}>
               {gapBefore && <span className="nvTabGap" aria-hidden="true" />}

@@ -28,3 +28,5 @@ coverage/
 ./.impeccable
 # keluaran skill impeccable (screenshot review, design.json) — lokal saja
 .impeccable/
+# laporan audit anti-slop, lokal saja
+anti-slop/

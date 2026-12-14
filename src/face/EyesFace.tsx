@@ -72,12 +72,13 @@ const MOUTH: Record<Mouth, string> = {
 export function Accents({ accent, reduced }: { accent: Accent; reduced: boolean }) {
   const fade = { initial: { opacity: 0 }, animate: { opacity: 1 }, exit: { opacity: 0 } };
   const loop = (a: TargetAndTransition, d = 2.4, extra: Transition = {}): { animate: TargetAndTransition; transition: Transition } =>
-    reduced ? { animate: {}, transition: {} } : { animate: a, transition: { duration: d, repeat: Infinity, ease: EASE.inOut, ...extra } };
+    // aksen tidak berkedip/berdenyut: tampil diam (masuk/keluar memudar). Parameter dipertahankan agar pemanggil tetap sama.
+    (void a, void d, void extra, void reduced, { animate: {}, transition: {} });
   switch (accent) {
     case "blush":
       return (
         <motion.g key="blush" {...fade}>
-          <motion.ellipse cx={60} cy={118} rx={13} ry={6} fill={COLORS.red} {...loop({ opacity: [0.35, 0.65, 0.35] })} />
+          <motion.ellipse cx={60} cy={118} rx={13} ry={6} fill={COLORS.red} opacity={0.5} {...loop({ opacity: [0.35, 0.65, 0.35] })} />
           <motion.ellipse cx={180} cy={118} rx={13} ry={6} fill={COLORS.red} {...loop({ opacity: [0.35, 0.65, 0.35] })} />
         </motion.g>
       );
@@ -105,7 +106,7 @@ export function Accents({ accent, reduced }: { accent: Accent; reduced: boolean 
         <motion.g key="ring" {...fade} fill="none" stroke={COLORS.cyan} strokeWidth={3} strokeLinecap="round">
           {[0, 1, 2].map((i) => (
             <motion.path key={i} d={`M ${200 + i * 7} ${22 - i * 5} a ${10 + i * 7} ${10 + i * 7} 0 0 1 ${8 + i * 6} ${14 + i * 8}`}
-              {...(reduced ? {} : { animate: { opacity: [0.15, 1, 0.15] }, transition: { duration: LOOP.accent, repeat: Infinity, delay: i * LOOP.dotStep, ease: EASE.inOut } })} />
+              opacity={1 - i * 0.25} />
           ))}
         </motion.g>
       );
@@ -139,15 +140,11 @@ export function EyesFace({ expression, gaze = { x: 0, y: 0 }, blink = false, bro
     <svg viewBox="0 0 240 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label={EMOJI[expression]}
       data-mode="eyes" data-expression={expression} style={{ width: "100%", height: "100%", display: "block" }}>
       <defs>
-        <filter id="eye-glow" x="-40%" y="-40%" width="180%" height="180%">
-          <feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="b" />
-          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
-        </filter>
       </defs>
       <rect width={240} height={160} fill={COLORS.screen} />
 
-      <motion.g animate={reducedMotion ? {} : expression === "sleeping" ? { y: [0, 3.5, 0], opacity: [0.6, 1, 0.6] } : { y: [0, -1.6, 0], opacity: 1 }} transition={{ duration: expression === "sleeping" ? LOOP.sleepBreathe : LOOP.breatheEyes, repeat: Infinity, ease: EASE.inOut }}>
-        <motion.g filter="url(#eye-glow)" style={{ transform: `translate(${expression === "turning" ? 0 : gx}px, ${expression === "turning" ? 0 : gy}px)`, transition: "transform 220ms ease-out" }}
+      <motion.g animate={!reducedMotion && expression === "sleeping" ? { y: [0, 3.5, 0], opacity: [0.6, 1, 0.6] } : { y: 0, opacity: 1 }} transition={expression === "sleeping" && !reducedMotion ? { duration: LOOP.sleepBreathe, repeat: Infinity, ease: EASE.inOut } : { duration: DUR.base, ease: EASE.out }}>
+        <motion.g style={{ transform: `translate(${expression === "turning" ? 0 : gx}px, ${expression === "turning" ? 0 : gy}px)`, transition: "transform 220ms ease-out" }}
           {...(expression === "turning" && !reducedMotion ? { animate: { x: [-7, 7, -7] }, transition: { duration: LOOP.sweep, repeat: Infinity, ease: EASE.inOut } } : {})}>
           {([-1, 1] as const).map((side) => {
             const cx = CX + side * (p.gap / 2), cy = CY + p.dy;

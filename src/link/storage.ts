@@ -1,4 +1,5 @@
 import { isNative } from "../native";
+import { EMPTY } from "../ui/empty";
 
 /**
  * Penyimpanan tablet untuk sambungan (kontrak hmi.md §10.4):
@@ -30,7 +31,7 @@ export const loadDeviceToken = () => get(KEY_TOKEN, true);
 export const saveDeviceToken = (t: string | null) => set(KEY_TOKEN, t, true);
 
 /** 4 karakter awal saja (aturan 7). */
-export const maskToken = (t: string | null | undefined) => (t ? `${t.slice(0, 4)}••••` : "—");
+export const maskToken = (t: string | null | undefined) => (t ? `${t.slice(0, 4)}••••` : EMPTY);
 
 function newId(): string {
   const c = (globalThis as { crypto?: Crypto }).crypto;

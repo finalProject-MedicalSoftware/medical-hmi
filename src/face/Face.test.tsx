@@ -31,4 +31,14 @@ describe("Face (pemilih mode)", () => {
     const { container } = render(<Face mode="eyes" expression="sleeping" />);
     expect(container.querySelector("svg")!.getAttribute("data-expression")).toBe("sleeping");
   });
+  it("Lentera: mata krem saat malam, tinta saat pagi; plain = tanpa latar sendiri", () => {
+    const night = render(<Face mode="lentera" expression="neutral" night />);
+    expect(night.container.querySelector('[data-mode="lentera"] rect')!.getAttribute("fill")).toBe("#F3EFE6");
+    expect((night.container.firstChild as HTMLElement).style.background).not.toBe("");
+    night.unmount();
+    const day = render(<Face mode="lentera" expression="neutral" night={false} plain />);
+    expect(day.container.querySelector('[data-mode="lentera"] rect')!.getAttribute("fill")).toBe("#1C2023");
+    expect((day.container.firstChild as HTMLElement).style.background).toBe("");
+    day.unmount();
+  });
 });

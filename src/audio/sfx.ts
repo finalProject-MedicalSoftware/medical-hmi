@@ -55,6 +55,7 @@ export const STATE_CUE: Record<RobotState, Cue | null> = {
   BOOTING: "boot", IDLE: null, TASK_RECEIVED: "task", MOVING: "moving", ARRIVED: null, PRESENTING: null,
   IN_CALL: "call", ROTATING: "rotating", WAITING_PICKUP: null, COLLECTED: "collected", NOT_COLLECTED: "notCollected",
   STUCK: "stuck", LOW_BATTERY: "lowBattery", SLEEPING: "sleeping", ERROR: "error", EMERGENCY_STOP: "estop",
+  MAPPING: "boot",
 };
 
 /** Kode frame keluar (HMI → robot) → cue. Kode lain memakai "send"; laporan latar belakang tanpa suara. */

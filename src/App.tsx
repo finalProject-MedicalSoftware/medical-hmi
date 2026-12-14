@@ -29,9 +29,9 @@ function ScenePreview() {
   const n = params.get("s") ?? "arrive";
   const [phase, setPhase] = useState<WorldPhase>(PHASES.includes(n as WorldPhase) ? (n as WorldPhase) : "arrive");
   if (n.startsWith("call-")) {
-    // QA tampilan panggilan tanpa kamera/mic: call-outgoing | call-incoming | call-active | call-ended
-    const phase = n.slice(5) as "outgoing" | "incoming" | "active" | "ended";
-    return <div className="stage" style={{ position: "fixed", left: 0, top: 0, width: "100vw", height: "100vh", aspectRatio: "auto" }}><CallOverlay call={{ phase, callId: "qa", peer: { name: "dr. Rina", role: "DOCTOR" } } as never} local={null} remote={null} error={null} onAccept={() => {}} onDecline={() => {}} onHangup={() => {}} /></div>;
+    // QA tampilan panggilan suara tanpa mikrofon: call-outgoing | call-incoming | call-connecting | call-active | call-ended
+    const phase = n.slice(5) as "outgoing" | "incoming" | "connecting" | "active" | "ended";
+    return <div className="stage" style={{ position: "fixed", left: 0, top: 0, width: "100vw", height: "100vh", aspectRatio: "auto" }}><CallOverlay call={{ phase, callId: "qa", role: "callee", peer: { name: "Siti Rahmawati", role: "NURSE" }, reason: null }} local={null} remote={null} error={null} /></div>;
   }
   if (n === "recipe") {
     // QA kartu aturan pakai per frame: ?view=scene&s=recipe&r=ORAL|INJECTION|...&f=<frame lokal>&u=kapsul

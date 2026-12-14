@@ -20,21 +20,12 @@ function useSpring(delay: number, config: { damping?: number; stiffness?: number
 }
 const draw = (frame: number, from: number, len: number, dur = 40) => len * (1 - interpolate(frame, [from, from + dur], [0, 1], { ...clampX, easing: io }));
 
-/** Latar kartu: gradien gelap + bokeh lembut melayang + kilau diagonal sekali lewat. */
+/** Latar kartu: permukaan tinta malam polos dengan garis tipis. Obatnya yang membawa warna, bukan latarnya. */
 function Backdrop({ hue = "#22D3EE", children }: { hue?: string; children: ReactNode }) {
-  const f = useCurrentFrame();
-  const sheen = interpolate(f, [10, 70], [-W, W * 1.4], { ...clampX, easing: io });
+  void hue;
   return (
-    <AbsoluteFill style={{ background: "radial-gradient(120% 90% at 30% 20%, #18263A 0%, #0E1624 55%, #0A0F18 100%)", overflow: "hidden", borderRadius: 28 }}>
-      <svg width={W} height={H} style={{ position: "absolute", inset: 0 }}>
-        <defs><filter id="bk"><feGaussianBlur stdDeviation="22" /></filter></defs>
-        {[0, 1, 2, 3].map((i) => (
-          <circle key={i} filter="url(#bk)" fill={i % 2 ? hue : "#F59E0B"} opacity={0.12}
-            cx={120 + i * 190 + Math.sin(f / 70 + i) * 30} cy={110 + (i % 2) * 360 + Math.cos(f / 85 + i * 2) * 26} r={90 + i * 10} />
-        ))}
-      </svg>
+    <AbsoluteFill style={{ background: "#121A24", overflow: "hidden", borderRadius: 28, boxShadow: "inset 0 0 0 1px rgb(230 237 243 / .06)" }}>
       {children}
-      <div style={{ position: "absolute", top: 0, bottom: 0, width: 160, left: sheen, background: "linear-gradient(90deg, transparent, rgba(255,255,255,.07), transparent)", transform: "skewX(-18deg)", pointerEvents: "none" }} />
     </AbsoluteFill>
   );
 }
@@ -44,7 +35,7 @@ function Chip({ children, delay = 18, color = C.cyan }: { children: ReactNode; d
   return (
     <div style={{ position: "absolute", left: "50%", bottom: 34, transform: `translate(-50%, ${(1 - s) * 40}px) scale(${0.8 + s * 0.2})`, opacity: s,
       padding: "12px 26px", borderRadius: 999, background: "rgba(15,23,36,.85)", border: `2px solid ${color}55`, color: "#F1F5F9",
-      font: "800 34px 'Atkinson Hyperlegible', system-ui, sans-serif", whiteSpace: "nowrap", boxShadow: `0 10px 40px ${color}33` }}>{children}</div>
+      font: "600 34px 'Atkinson Hyperlegible', system-ui, sans-serif", whiteSpace: "nowrap" }}>{children}</div>
   );
 }
 
@@ -169,8 +160,8 @@ function MeasureCup({ amount, unit }: { amount: number; unit: string }) {
       <path d="M-80 -120 H80 L66 120 H-66 Z" fill="rgba(255,255,255,.08)" stroke="#fff" strokeWidth={6} strokeLinejoin="round" />
       {[0.25, 0.5, 0.75].map((k) => <path key={k} d={`M${-70 + k * 4} ${120 - k * 230} h28`} stroke="#fff" strokeWidth={4} opacity={0.6} />)}
       <path d={`M-90 ${120 - full * 230} H90`} stroke={C.cyan} strokeWidth={5} strokeDasharray="12 8" opacity={interpolate(f, [60, 80], [0, 1], clampX)} />
-      <text x={0} y={30} textAnchor="middle" fontSize={64} fontWeight={900} fill="#fff" fontFamily="'Atkinson Hyperlegible', system-ui, sans-serif"
-        transform={`scale(${1 + Math.sin(f / 18) * 0.03})`}>{String(amount).replace(".", ",")}</text>
+      <text x={0} y={30} textAnchor="middle" fontSize={64} fontWeight={600} fill="#fff" fontFamily="'Atkinson Hyperlegible', system-ui, sans-serif"
+       >{String(amount).replace(".", ",")}</text>
     </g>
   );
 }
@@ -189,7 +180,7 @@ export function TimesComp({ times }: { times: number }) {
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
         <defs><linearGradient id="arc" x1="0" x2="1"><stop offset="0" stopColor="#F59E0B" /><stop offset="1" stopColor="#818CF8" /></linearGradient></defs>
         <path d={`M${cx - R} ${cy} A${R} ${R * 0.85} 0 0 1 ${cx + R} ${cy}`} fill="none" stroke="url(#arc)" strokeWidth={8} strokeLinecap="round" strokeDasharray={arcLen} strokeDashoffset={draw(f, 4, arcLen, 50)} opacity={0.75} />
-        <g transform={`translate(${cx - R} ${cy}) rotate(${f * 0.6}) scale(${useSpring(0)})`}>
+        <g transform={`translate(${cx - R} ${cy}) scale(${useSpring(0)})`}>
           {Array.from({ length: 8 }, (_, i) => <rect key={i} x={-4} y={-58} width={8} height={18} rx={4} fill={C.amber} transform={`rotate(${i * 45})`} />)}
           <circle r={32} fill={C.amber} />
         </g>
@@ -197,17 +188,16 @@ export function TimesComp({ times }: { times: number }) {
         {pts.map((p, i) => {
           const s = spring({ frame: f - 24 - i * 9, fps, config: { damping: 10, stiffness: 200 } });
           const on = f > 70 && i === active;
-          const pulse = on ? 1 + Math.sin(((f - 70) % 50) / 50 * Math.PI) * 0.35 : 1;
+          // dosis yang sedang dibahas: lingkaran terisi (bukan halo/denyut)
           return (
-            <g key={i} transform={`translate(${p.x} ${p.y}) scale(${s * pulse})`}>
-              <circle r={44} fill={C.cyan} opacity={on ? 0.35 : 0.14} />
-              <circle r={30} fill="#0E1624" stroke={C.cyan} strokeWidth={4} />
+            <g key={i} transform={`translate(${p.x} ${p.y}) scale(${s})`}>
+              <circle r={30} fill={on ? C.cyan : "#0E1624"} stroke={C.cyan} strokeWidth={4} />
               <g transform="scale(0.7)"><Pill x={0} y={0} /></g>
             </g>
           );
         })}
-        <text x={cx} y={cy - 20} textAnchor="middle" fontSize={170} fontWeight={900} fill="#fff" fontFamily="'Atkinson Hyperlegible', system-ui, sans-serif"
-          transform={`translate(${cx} ${cy - 70}) scale(${big}) translate(${-cx} ${-(cy - 70)})`} style={{ filter: "drop-shadow(0 10px 30px rgba(34,211,238,.35))" }}>{times}×</text>
+        <text x={cx} y={cy - 20} textAnchor="middle" fontSize={170} fontWeight={600} fill="#fff" fontFamily="'Atkinson Hyperlegible', system-ui, sans-serif"
+          transform={`translate(${cx} ${cy - 70}) scale(${big}) translate(${-cx} ${-(cy - 70)})`}>{times}×</text>
       </svg>
       <Chip color={C.amber}>sehari</Chip>
     </Backdrop>
@@ -239,7 +229,7 @@ export function MealComp({ timing }: { timing: MealTiming }) {
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: "absolute", inset: 0 }}>
         {timing === "BEFORE_MEAL" && (<><g transform="translate(170 260)">{pill(first)}</g><g transform="translate(380 260)">{arrow}</g><g transform="translate(600 260)"><Plate s={second} /></g></>)}
         {timing === "AFTER_MEAL" && (<><g transform="translate(200 260)"><Plate s={first} /></g><g transform="translate(420 260)">{arrow}</g><g transform="translate(630 260)">{pill(second)}</g></>)}
-        {timing === "WITH_MEAL" && (<><g transform="translate(400 280)"><Plate s={first} /></g><g transform={`translate(400 ${190 + Math.sin(f / 18) * 12})`}>{pill(second)}</g></>)}
+        {timing === "WITH_MEAL" && (<><g transform="translate(400 280)"><Plate s={first} /></g><g transform="translate(400 190)">{pill(second)}</g></>)}
         {timing === "ANYTIME" && (<g transform="translate(400 250)">
           <circle r={150} fill="none" stroke="#334155" strokeWidth={10} />
           <circle r={150} fill="none" stroke={C.cyan} strokeWidth={10} strokeLinecap="round" strokeDasharray={942} strokeDashoffset={draw(f, 4, 942, 60)} transform="rotate(-90)" />
@@ -267,7 +257,7 @@ export function CalendarComp({ days }: { days: number }) {
             <rect x={0} y={20} width={520} height={370} rx={34} fill="#F8FAFC" />
             <rect x={0} y={20} width={520} height={80} rx={34} fill={C.red} /><rect x={0} y={70} width={520} height={30} fill={C.red} />
             {[120, 400].map((x) => <rect key={x} x={x - 10} y={0} width={20} height={48} rx={10} fill="#94A3B8" />)}
-            <text x={260} y={78} textAnchor="middle" fontSize={40} fontWeight={900} fill="#fff" fontFamily="'Atkinson Hyperlegible', system-ui, sans-serif">{count} hari</text>
+            <text x={260} y={78} textAnchor="middle" fontSize={40} fontWeight={600} fill="#fff" fontFamily="'Atkinson Hyperlegible', system-ui, sans-serif">{count} hari</text>
             {Array.from({ length: n }, (_, i) => {
               const col = i % 7, row = Math.floor(i / 7);
               const d = 14 + (col + row) * 4;
@@ -281,7 +271,7 @@ export function CalendarComp({ days }: { days: number }) {
                 </g>
               );
             })}
-            {days > 14 && <text x={490} y={370} textAnchor="end" fontSize={44} fontWeight={900} fill={C.ink} fontFamily="'Atkinson Hyperlegible', system-ui, sans-serif" opacity={interpolate(f, [120, 140], [0, 1], clampX)}>…</text>}
+            {days > 14 && <text x={490} y={370} textAnchor="end" fontSize={44} fontWeight={600} fill={C.ink} fontFamily="'Atkinson Hyperlegible', system-ui, sans-serif" opacity={interpolate(f, [120, 140], [0, 1], clampX)}>…</text>}
           </svg>
         </div>
       </AbsoluteFill>
@@ -349,7 +339,7 @@ export function NoteComp({ text }: { text: string }) {
         <div style={{ width: 600, minHeight: 380, background: "#FFF8E6", borderRadius: 30, padding: "70px 48px 40px", position: "relative",
           transform: `rotate(${(1 - board) * -8}deg) translateY(${(1 - board) * 80}px)`, opacity: Math.min(1, board * 2), boxShadow: "0 30px 60px #0008", border: "6px solid #1B2433" }}>
           <div style={{ position: "absolute", top: -28, left: "50%", width: 150, height: 56, marginLeft: -75, background: "#94A3B8", borderRadius: 14, border: "6px solid #1B2433", transform: `scale(${pin})` }} />
-          <div style={{ font: "900 30px 'Atkinson Hyperlegible', system-ui, sans-serif", color: "#7C3AED", marginBottom: 18, display: "flex", gap: 12, justifyContent: "center", alignItems: "center" }}><Icon name="stethoscope" size={34} strokeWidth={2.4} />Catatan dokter</div>
+          <div style={{ font: "600 30px 'Atkinson Hyperlegible', system-ui, sans-serif", color: "#7C3AED", marginBottom: 18, display: "flex", gap: 12, justifyContent: "center", alignItems: "center" }}><Icon name="stethoscope" size={34} strokeWidth={2.4} />Catatan dokter</div>
           <Typed text={text} start={22} size={44} color="#1B2433" glowRgb="124,58,237" />
         </div>
       </AbsoluteFill>
