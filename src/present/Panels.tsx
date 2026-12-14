@@ -1,10 +1,11 @@
 import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { SPRING } from "../motion";
 import { formatAmount } from "../meds/steps";
-import type { Brief } from "../meds/types";
-import type { Quiz } from "../meds/quiz";
+import { placementText, type Brief, type BriefPlacement } from "../meds/types";
+import { traySvg } from "./tray3d";
+import "../settings/iso/iso.css";
 import { WristbandScan, type ScanMethod } from "../identity/WristbandScan";
 
 /** Panel interaktif di depan pasien (di atas adegan 3D, di bawah gelembung wajah). Tombol besar ≥ 72 px untuk lansia. */
@@ -43,25 +44,6 @@ export function AllergyCard({ allergies }: { allergies: string[] }) {
   );
 }
 
-export function QuizPanel({ quiz, picked, onPick }: { quiz: Quiz; picked: number | null; onPick: (i: number) => void }) {
-  return (
-    <motion.div className="hmiPanel quiz" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.soft}>
-      <h2>{quiz.question}</h2>
-      <div className="quizOptions">
-        {quiz.options.map((o, i) => {
-          const state = picked === null ? "" : i === quiz.answer ? "right" : i === picked ? "wrong" : "dim";
-          return (
-            <motion.button key={o} className={`quizBtn ${state}`} disabled={picked !== null} onClick={() => onPick(i)}
-              animate={state === "right" ? { scale: [1, 1.08, 1] } : state === "wrong" ? { x: [0, -8, 8, -4, 0] } : {}} transition={{ duration: 0.45 }}>
-              {o}
-            </motion.button>
-          );
-        })}
-      </div>
-    </motion.div>
-  );
-}
-
 const SLOT_SETS: Record<number, string[]> = { 1: ["Pagi"], 2: ["Pagi", "Malam"], 3: ["Pagi", "Siang", "Malam"], 4: ["Pagi", "Siang", "Sore", "Malam"] };
 const SLOTS = ["Pagi", "Siang", "Sore", "Malam"];
 
@@ -93,7 +75,7 @@ export function SummaryPanel({ brief, onQrShown }: { brief: Brief; onQrShown: ()
       </table>
       {qr && (
         <motion.div className="qrBox" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ ...SPRING.pop, delay: 0.6 }}>
-          <img src={qr} alt="QR jadwal minum obat untuk keluarga" />
+          <img src={qr} width={240} height={240} alt="QR jadwal minum obat untuk keluarga" />
           <span>Pindai untuk menyimpan jadwal</span>
         </motion.div>
       )}
@@ -102,11 +84,33 @@ export function SummaryPanel({ brief, onQrShown }: { brief: Brief; onQrShown: ()
 }
 
 /** "Ulangi" dan "Belum paham" saat obat dijelaskan. */
-export function HelpButtons({ onReplay, onNotUnderstood }: { onReplay: () => void; onNotUnderstood: () => void }) {
+/** Denah tempat obat (dilihat dari belakang robot): kotak pasien ini disorot. */
+/**
+ * Tempat obat: gambar 3D bagian belakang robot (present/tray3d.ts) dengan kompartemen pasien berwarna hijau,
+ * bersama teks letak yang sama. `taken` = sesudah konfirmasi ambil (PHASE COLLECTED): kompartemen kosong.
+ */
+export function TrayPanel({ placement, taken = false }: { placement: BriefPlacement; taken?: boolean }) {
+  const svg = useMemo(() => traySvg(placement, taken), [placement, taken]);
+  const rak = placement.tray === 1 ? "atas" : "bawah";
   return (
-    <div className="helpBtns">
-      <button onClick={onReplay} aria-label="Ulangi penjelasan obat ini">↺ Ulangi</button>
-      <button onClick={onNotUnderstood} className="warn" aria-label="Saya belum paham">? Belum paham</button>
-    </div>
+    <motion.div className="hmiPanel trayPanel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.soft}
+      aria-label={taken ? `Obat di ${placementText(placement)} sudah diambil` : `Obat Anda di ${placementText(placement)}`}>
+      <div className="trayText">
+        {taken ? (
+          <>
+            <h2>Sudah diambil</h2>
+            <p>Kompartemen {placement.compartment} di rak {rak} sudah kosong.</p>
+          </>
+        ) : (
+          <>
+            <p className="muted">Obat Anda ada di</p>
+            <h2>Tray {placement.tray} ({rak})<br />Kompartemen {placement.compartment}</h2>
+            <p>Di belakang robot, cari kotak bernomor {placement.compartment} di rak {rak}. Ambil semua obat di kotak itu.</p>
+            <p className="muted">Kotak lain milik pasien lain. Bila ragu, tunggu perawat.</p>
+          </>
+        )}
+      </div>
+      <div className="trayArt iso" data-theme="light" dangerouslySetInnerHTML={{ __html: svg }} />
+    </motion.div>
   );
 }

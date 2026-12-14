@@ -9,7 +9,13 @@ import { parseBrief, type Brief } from "../meds/types";
 
 export type RobotState =
   | "BOOTING" | "IDLE" | "TASK_RECEIVED" | "MOVING" | "ARRIVED" | "PRESENTING" | "IN_CALL" | "ROTATING"
-  | "WAITING_PICKUP" | "COLLECTED" | "NOT_COLLECTED" | "STUCK" | "LOW_BATTERY" | "SLEEPING" | "ERROR" | "EMERGENCY_STOP";
+  | "WAITING_PICKUP" | "COLLECTED" | "NOT_COLLECTED" | "STUCK" | "LOW_BATTERY" | "SLEEPING" | "ERROR" | "EMERGENCY_STOP"
+  | "MAPPING";
+
+/** Titik yang ditandai saat mapping (ACK MAPPING_FLAG FLAGGED; label dari gateway bila ada, pose dari POSITION terakhir). */
+export interface MapFlag { n: number; label: string | null; x: number | null; y: number | null; at: number }
+/** Sesi pemetaan: `active` = robot sedang/akan mapping (ACK START → true, ACK STOP → false). */
+export interface MappingInfo { active: boolean; startedAt: number; flags: MapFlag[]; pose: { x: number; y: number; yaw: number } | null; coverage: number | null }
 
 /** Satu baris pemeriksaan kesiapan dari nevo_diagnostic_node (frame INIT `data.checks`). */
 export interface InitCheck { id: string; label: string; state: string; required: boolean }
@@ -39,7 +45,12 @@ export interface HmiState {
   brief: Brief | null; // ringkasan obat tujuan ini (dititipkan di OP); dibuang saat robot berangkat/diam
   init: InitInfo | null; // kesiapan sistem robot (layar persiapan)
   error: string | null; // pesan galat terakhir dari robot
+  mapping: MappingInfo | null; // sesi pemetaan (layar MAPPING)
 }
+
+/** Mode tujuan setelah ACK MAPPING_START/STOP; INIT berikutnya (tanpa mode) mewarisinya. */
+const targetMode = (init: InitInfo | null, mode: NonNullable<InitInfo["mode"]>): InitInfo =>
+  init ? { ...init, mode } : { status: "READY", stage: "READY", message: "", mode, elapsedSec: null, timeoutSec: null, checks: [], at: 0 };
 
 const normMode = (v: unknown): InitInfo["mode"] => {
   const m = typeof v === "string" ? v.toUpperCase() : "";
@@ -94,18 +105,24 @@ const PHASES = new Set<RobotState>(["IDLE", "ARRIVED", "PRESENTING", "IN_CALL", 
 const BUSY = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "ARRIVED", "PRESENTING", "IN_CALL", "ROTATING", "WAITING_PICKUP", "STUCK"]);
 
 export function initial(now: number): HmiState {
-  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null, init: null, error: null };
+  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null, init: null, error: null, mapping: null };
 }
 
 /** Data obat tidak boleh tersisa di layar saat robot berjalan/diam: dibuang ketika masuk state ini. */
-const DROPS_BRIEF = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "IDLE", "SLEEPING", "LOW_BATTERY", "BOOTING", "EMERGENCY_STOP"]);
+const DROPS_BRIEF = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "IDLE", "SLEEPING", "LOW_BATTERY", "BOOTING", "EMERGENCY_STOP", "MAPPING"]);
+const freshMapping = (now: number): MappingInfo => ({ active: true, startedAt: now, flags: [], pose: null, coverage: null });
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
 /**
- * Henti darurat (kontrak hmi.md §10.4): masuk dari state apa pun; selama aktif hanya STATUS/READY berikutnya
- * dari robot, atau "Selesai" perawat (frame lokal ESTOP_CLEAR, tidak dikirim ke robot), yang mengakhirinya.
+ * Henti darurat (kontrak hmi.md §10.4): masuk dari state apa pun; selama aktif hanya reset dari web (ESTOP_RESET /
+ * ACK ESTOP_RESET RESET) atau "Selesai" perawat (frame lokal ESTOP_CLEAR, tidak dikirim ke robot) yang mengakhirinya.
  */
 export const ESTOP_CLEAR = "ESTOP_CLEAR";
-const ESTOP_EXIT = new Set(["STATUS", "READY", ESTOP_CLEAR]);
+// ESTOP_RESET: diumumkan gateway saat operator menekan "Reset E-stop" di web. Robot asli tidak me-restart stack
+// saat E-stop/reset (belum ada handler; hanya TELEOP nol + INTERRUPT), jadi tidak ada INIT: langsung kembali ke wajah biasa.
+// READY/STATUS sengaja TIDAK mengakhiri henti darurat: robot_api mengirim READY berkala (tiap 5 dtk) sehingga
+// layar merah hilang sendiri sebelum operator me-reset. Keluar hanya lewat reset eksplisit (web) atau "Selesai" perawat.
+const ESTOP_EXIT = new Set([ESTOP_CLEAR, "ESTOP_RESET"]);
 
 function to(s: HmiState, state: RobotState, now: number, patch: Partial<HmiState> = {}): HmiState {
   const changed = state !== s.state;
@@ -119,22 +136,55 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
   const d = data as Record<string, unknown>;
 
   let next = s;
-  if (typeof d.battery === "number" && Number.isFinite(d.battery)) next = { ...next, battery: d.battery };
+  // baterai: `battery` (NEVO) atau `battery_percent` (frame BATTERY pola TIFA/cloud_upload)
+  const bat = typeof d.battery === "number" ? d.battery : d.battery_percent;
+  if (typeof bat === "number" && Number.isFinite(bat)) next = { ...next, battery: bat };
 
-  if (code === "EMERGENCY_STOP") {
+  if (code === "EMERGENCY_STOP" || (code === "ACK" && d.command_id === "EMERGENCY_STOP" && d.status === "STOPPED")) {
+    if (code === "ACK" && next.state === "EMERGENCY_STOP") return next;
     const reason = typeof d.reason === "string" ? d.reason : typeof d.message === "string" ? d.message : null;
     return to(next, "EMERGENCY_STOP", now, { error: reason });
   }
   if (next.state === "EMERGENCY_STOP") {
-    if (!ESTOP_EXIT.has(code)) return next;
-    return to(next, "IDLE", now, { error: null });
+    const resetAck = code === "ACK" && d.command_id === "ESTOP_RESET" && d.status === "RESET";
+    if (!ESTOP_EXIT.has(code) && !resetAck) return next;
+    const back = next.mapping?.active ? "MAPPING" : "IDLE";
+    return to(next, back, now, { error: null });
   }
 
   switch (code) {
     case "ACK":
       if (d.command_id === "OP" && d.status === "ENQUEUED") next = to(next, "TASK_RECEIVED", now, { lastTaskAt: now, sequence: null });
+      else if (d.command_id === "MAPPING_START" && d.status === "STARTED") {
+        // robot me-restart stack ke mapping (INIT berikutnya → BOOTING), kecuali sudah mapping.
+        // INIT restart tidak membawa `mode` → catat mode TUJUAN di sini agar layar persiapan tidak memakai mode lama.
+        next = { ...next, mapping: next.mapping?.active ? next.mapping : freshMapping(now), init: targetMode(next.init, "MAPPING") };
+      } else if (d.command_id === "MAPPING_STOP" && d.status === "STOPPED") {
+        next = { ...next, mapping: next.mapping ? { ...next.mapping, active: false } : null, init: targetMode(next.init, "NAVIGATION") };
+      } else if (d.command_id === "MAPPING_FLAG" && d.status === "FLAGGED") {
+        const m = next.mapping ?? freshMapping(now);
+        const label = typeof d.goal_name === "string" && d.goal_name ? d.goal_name : typeof d.label === "string" && d.label ? d.label : null;
+        const flag: MapFlag = { n: m.flags.length + 1, label, x: num(d.x) ?? m.pose?.x ?? null, y: num(d.y) ?? m.pose?.y ?? null, at: now };
+        next = { ...next, mapping: { ...m, flags: [...m.flags, flag].slice(-50) } };
+        if (!BUSY.has(next.state) && next.state !== "MAPPING") next = to(next, "MAPPING", now);
+      }
       break;
+    case "MAPPING_STATUS": {
+      // slam_supervisor hanya jalan di stack mapping → robot sedang memetakan
+      const m = next.mapping ?? freshMapping(now);
+      const mode = normMode(d.mode);
+      if (mode === "NAVIGATION" || (typeof d.mode === "string" && /^IDLE$/i.test(d.mode))) { if (next.state === "MAPPING") next = to(next, "IDLE", now, { mapping: { ...m, active: false } }); break; }
+      next = { ...next, mapping: { ...m, active: true, coverage: num(d.coverage) ?? m.coverage } };
+      if (!BUSY.has(next.state) && next.state !== "MAPPING") next = to(next, "MAPPING", now);
+      break;
+    }
     case "POSITION":
+      if (next.mapping && num(d.x) !== null && num(d.y) !== null) next = { ...next, mapping: { ...next.mapping, pose: { x: num(d.x)!, y: num(d.y)!, yaw: num(d.yaw) ?? 0 } } };
+      if (typeof d.mode === "string" && !BUSY.has(next.state)) {
+        // fake-robot/robot yang menyertakan mode di POSITION
+        if (normMode(d.mode) === "MAPPING" && next.state !== "MAPPING" && next.state !== "BOOTING") next = to(next, "MAPPING", now, { mapping: next.mapping?.active ? next.mapping : freshMapping(now) });
+        else if (normMode(d.mode) !== "MAPPING" && next.state === "MAPPING") next = to(next, "IDLE", now);
+      }
       if (next.state === "TASK_RECEIVED" ||
           ((next.state === "COLLECTED" || next.state === "NOT_COLLECTED") && now - next.since >= RESULT_HOLD_MS)) {
         next = to(next, "MOVING", now, { lastTaskAt: now });
@@ -161,7 +211,7 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
       if (!init) break;
       next = { ...next, init };
       if (init.status === "INITIALIZING" && !BUSY.has(next.state)) next = to(next, "BOOTING", now);
-      else if (init.status === "READY" && (next.state === "BOOTING" || next.state === "ERROR")) next = to(next, "IDLE", now, { error: null });
+      else if (init.status === "READY" && (next.state === "BOOTING" || next.state === "ERROR")) next = to(next, next.mapping?.active ? "MAPPING" : "IDLE", now, { error: null });
       else if (init.status === "FAILED") next = to(next, "ERROR", now, { error: init.message || "Sistem robot gagal siap" });
       break;
     }
@@ -177,7 +227,9 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
       if (mode && next.init) next = { ...next, init: { ...next.init, mode } };
       else if (mode) next = { ...next, init: { status: "READY", stage: "READY", message: "", mode, elapsedSec: null, timeoutSec: null, checks: [], at: 0 } };
       const checking = next.state === "BOOTING" && next.init?.status === "INITIALIZING" && !initStale(next.init, now);
-      if (!BUSY.has(next.state) && !checking) next = to(next, "IDLE", now, { error: null });
+      if (mode === "MAPPING") next = { ...next, mapping: next.mapping?.active ? next.mapping : freshMapping(now) };
+      else if (mode === "NAVIGATION" && next.mapping?.active) next = { ...next, mapping: { ...next.mapping, active: false } };
+      if (!BUSY.has(next.state) && !checking) next = to(next, mode === "MAPPING" ? "MAPPING" : "IDLE", now, { error: null });
       break;
     }
     default:
@@ -203,6 +255,7 @@ const EXPRESSION_OF: Record<RobotState, Expression> = {
   BOOTING: "focused", IDLE: "neutral", TASK_RECEIVED: "eager", MOVING: "focused", ARRIVED: "greeting", PRESENTING: "friendly",
   IN_CALL: "calling", ROTATING: "turning", WAITING_PICKUP: "waiting", COLLECTED: "happy", NOT_COLLECTED: "sad",
   STUCK: "confused", LOW_BATTERY: "tired", SLEEPING: "sleeping", ERROR: "concerned", EMERGENCY_STOP: "concerned",
+  MAPPING: "focused",
 };
 
 export function expressionFor(state: RobotState): Expression {
@@ -216,7 +269,7 @@ export function shouldShowPatientData(state: RobotState): boolean {
 
 export const STATE_LABELS: Record<RobotState, string> = {
   BOOTING: "Menyiapkan sistem", IDLE: "Diam", TASK_RECEIVED: "Menerima tugas", MOVING: "Berjalan", ARRIVED: "Tiba", PRESENTING: "Menyampaikan aturan pakai",
-  IN_CALL: "Menelepon dokter", ROTATING: "Berputar", WAITING_PICKUP: "Menunggu obat diambil", COLLECTED: "Obat diambil",
+  IN_CALL: "Bicara dengan perawat", ROTATING: "Berputar", WAITING_PICKUP: "Menunggu obat diambil", COLLECTED: "Obat diambil",
   NOT_COLLECTED: "Obat tidak diambil", STUCK: "Tersangkut", LOW_BATTERY: "Baterai rendah", SLEEPING: "Tidur", ERROR: "Galat",
-  EMERGENCY_STOP: "Berhenti darurat",
+  EMERGENCY_STOP: "Berhenti darurat", MAPPING: "Memetakan ruangan",
 };

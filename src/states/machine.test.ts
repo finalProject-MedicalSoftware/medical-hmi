@@ -120,7 +120,7 @@ describe("mesin status HMI", () => {
     expect(s.init?.mode).toBe("MAPPING");
     // tanpa INIT baru terlalu lama (diagnostic sudah siap tapi frame READY-nya terlewat) → READY robot_api mengakhiri persiapan
     s = reduce(s, { code: "READY", data: { mode: "mapping", ready: true } }, 1000 + 31_000);
-    expect(s.state).toBe("IDLE");
+    expect(s.state).toBe("MAPPING"); // stack mapping → layar MAPPING (sebelumnya IDLE)
   });
   it("waiting for: map amcl odom → daftar periksa; status lain dari tifa/nevo-app dinormalkan", () => {
     let s = reduce(initial(0), diag("INITIALIZING", "Checking system readiness (12s) — waiting for: amcl odom "), 1);
@@ -145,7 +145,7 @@ describe("mesin status HMI", () => {
     expect(s.state).toBe("ARRIVED");
   });
 
-  it("EMERGENCY_STOP: dari state apa pun, data obat dibuang, frame lain diabaikan sampai STATUS/READY/perawat", () => {
+  it("EMERGENCY_STOP: dari state apa pun, data obat dibuang, frame lain diabaikan sampai reset/perawat", () => {
     const brief = { code: "BRIEF", data: { sequence: 1, items: [{ name: "A", dose: null }] } };
     let s = run([opAck, { code: "GOAL_COMPLETE", data: { sequence: 1 } }, brief, { code: "PHASE", data: { sequence: 1, phase: "PRESENTING" } }]);
     expect(s.brief).not.toBeNull();
@@ -161,9 +161,77 @@ describe("mesin status HMI", () => {
     s = reduce(s, { code: "BATTERY", data: { battery: 10 } }, T0 + 11_000);
     expect(s.state).toBe("EMERGENCY_STOP"); // baterai dicatat, wajah tetap henti darurat
     expect(s.battery).toBe(10);
-    expect(reduce(s, { code: "STATUS", data: { status: "IDLE" } }, T0 + 12_000).state).not.toBe("EMERGENCY_STOP");
-    expect(reduce(s, { code: "READY", data: {} }, T0 + 12_000).state).not.toBe("EMERGENCY_STOP");
+    // READY berkala robot_api (tiap 5 dtk) & STATUS tidak boleh menghapus layar henti
+    expect(reduce(s, { code: "STATUS", data: { status: "IDLE" } }, T0 + 12_000).state).toBe("EMERGENCY_STOP");
+    expect(reduce(s, { code: "READY", data: { mode: "nav", ready: true } }, T0 + 12_000).state).toBe("EMERGENCY_STOP");
+    expect(reduce(s, { code: "INIT", data: { status: "READY" } }, T0 + 12_000).state).toBe("EMERGENCY_STOP");
     expect(reduce(s, { code: ESTOP_CLEAR, data: {} }, T0 + 12_000).state).not.toBe("EMERGENCY_STOP");
     expect(expressionFor("EMERGENCY_STOP")).toBe("concerned");
+  });
+});
+
+describe("mapping (layar MAPPING + titik bendera)", () => {
+  const init = (status: string) => ({ code: "INIT", data: { status, init_message: "x" } });
+  it("mulai → restart → siap → tandai titik → hentikan → navigasi", () => {
+    let s = run([
+      { code: "ACK", data: { command_id: "MAPPING_START", status: "STARTED" } },
+      init("INITIALIZING"),
+    ]);
+    expect(s.state).toBe("BOOTING");
+    s = run([init("READY"), { code: "READY", data: { mode: "mapping", ready: true } }], s);
+    expect(s.state).toBe("MAPPING");
+    expect(expressionFor("MAPPING")).toBe("focused");
+    s = run([
+      { code: "POSITION", data: { x: 1.25, y: -0.5, yaw: 0 } },
+      { code: "ACK", data: { command_id: "MAPPING_FLAG", status: "FLAGGED", goal_name: "R-UJI-101:A" } },
+      { code: "ACK", data: { command_id: "MAPPING_FLAG", status: "FLAGGED" } },
+    ], s);
+    expect(s.state).toBe("MAPPING");
+    expect(s.mapping?.flags).toEqual([
+      expect.objectContaining({ n: 1, label: "R-UJI-101:A", x: 1.25, y: -0.5 }),
+      expect.objectContaining({ n: 2, label: null }),
+    ]);
+    s = run([{ code: "ACK", data: { command_id: "MAPPING_STOP", status: "STOPPED" } }, init("INITIALIZING"), init("READY")], s);
+    expect(s.state).toBe("IDLE");
+  });
+  it("READY mode=mapping saat tablet baru tersambung langsung ke layar MAPPING; mode nav kembali IDLE", () => {
+    const s = run([{ code: "READY", data: { mode: "mapping" } }]);
+    expect(s.state).toBe("MAPPING");
+    expect(run([{ code: "READY", data: { mode: "nav" } }], s).state).toBe("IDLE");
+  });
+  it("layar persiapan saat restart stack menyebut mode TUJUAN, bukan mode lama (INIT tanpa field mode)", () => {
+    // robot sedang navigasi (READY nav) → web mulai mapping → INIT restart tanpa mode
+    let s = run([{ code: "READY", data: { mode: "nav" } }, { code: "ACK", data: { command_id: "MAPPING_START", status: "STARTED" } }, init("INITIALIZING")]);
+    expect(s.state).toBe("BOOTING");
+    expect(s.init?.mode).toBe("MAPPING");
+    s = run([init("READY"), { code: "READY", data: { mode: "mapping" } }], s);
+    expect(s.state).toBe("MAPPING");
+    // web hentikan mapping → restart ke navigasi
+    s = run([{ code: "ACK", data: { command_id: "MAPPING_STOP", status: "STOPPED" } }, init("INITIALIZING")], s);
+    expect(s.state).toBe("BOOTING");
+    expect(s.init?.mode).toBe("NAVIGATION");
+    s = run([init("READY"), { code: "READY", data: { mode: "nav" } }], s);
+    expect(s.state).toBe("IDLE");
+  });
+  it("tidak mengganggu misi: MAPPING_STATUS saat berjalan diabaikan", () => {
+    expect(run([opAck, { code: "MAPPING_STATUS", data: { status: "RUNNING" } }]).state).toBe("TASK_RECEIVED");
+  });
+});
+
+describe("E-stop dari web", () => {
+  it("EMERGENCY_STOP (siaran gateway) → layar henti; ESTOP_RESET → wajah biasa tanpa INIT", () => {
+    let s = run([{ code: "EMERGENCY_STOP", data: { reason: "WEB", source: "GATEWAY" } }]);
+    expect(s.state).toBe("EMERGENCY_STOP");
+    s = run([{ code: "ACK", data: { command_id: "EMERGENCY_STOP", status: "STOPPED" } }, { code: "POSITION", data: { x: 1, y: 1 } }], s);
+    expect(s.state).toBe("EMERGENCY_STOP");
+    s = run([{ code: "ESTOP_RESET", data: { source: "GATEWAY" } }], s);
+    expect(s.state).toBe("IDLE");
+    expect(s.error).toBeNull();
+  });
+  it("ACK ESTOP_RESET RESET juga mengakhiri; saat mapping kembali ke layar MAPPING", () => {
+    let s = run([{ code: "READY", data: { mode: "mapping" } }, { code: "EMERGENCY_STOP", data: {} }]);
+    expect(s.state).toBe("EMERGENCY_STOP");
+    s = run([{ code: "ACK", data: { command_id: "ESTOP_RESET", status: "RESET" } }], s);
+    expect(s.state).toBe("MAPPING");
   });
 });

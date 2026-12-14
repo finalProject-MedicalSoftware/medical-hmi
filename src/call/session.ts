@@ -1,6 +1,6 @@
 /**
- * Sesi WebRTC satu panggilan. Media peer-to-peer; sinyal (offer/answer/ice) lewat `send` (gateway).
- * Peran: callee (dokter memanggil) menjawab offer; caller (pasien memulai) membuat offer setelah CALL_ACCEPT.
+ * Sesi WebRTC satu panggilan SUARA (tanpa kamera). Media peer-to-peer; sinyal (offer/answer/ice) lewat `send` (gateway).
+ * Peran: callee (perawat memanggil dari web) menjawab offer; caller (uji dari Pengaturan) membuat offer setelah CALL_ACCEPT.
  */
 
 export interface SessionDeps {
@@ -12,6 +12,9 @@ export interface SessionDeps {
   onFailed: (reason: string) => void;
 }
 
+/** Bicara di samping ranjang: peredam gema wajib karena speaker & mikrofon tablet berdekatan. */
+export const VOICE_CONSTRAINTS: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
 export class CallSession {
   private pc: RTCPeerConnection | null = null;
   private local: MediaStream | null = null;
@@ -20,10 +23,10 @@ export class CallSession {
 
   constructor(private d: SessionDeps, readonly callId: string) {}
 
-  /** Minta kamera+mikrofon dan siapkan koneksi. Melempar bila izin ditolak/tak ada perangkat. */
+  /** Minta mikrofon dan siapkan koneksi. Melempar bila izin ditolak/tak ada perangkat. */
   async prepare(): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("INSECURE_CONTEXT");
-    this.local = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: true });
+    this.local = await navigator.mediaDevices.getUserMedia({ video: false, audio: VOICE_CONSTRAINTS });
     this.d.onLocal(this.local);
     const pc = new RTCPeerConnection({ iceServers: this.d.iceServers });
     this.pc = pc;
@@ -78,10 +81,10 @@ export class CallSession {
 }
 
 /**
- * Dokter tiruan di halaman yang sama (mode simulasi/uji): menjawab CALL_ACCEPT dengan offer dan membalas
- * answer, memakai stream lokal sebagai "video dokter". Menjalankan jalur sinyal yang sama dengan yang asli.
+ * Perawat tiruan di halaman yang sama (uji tanpa web): menjawab CALL_ACCEPT dengan offer dan membalas
+ * answer, memakai mikrofon halaman ini sebagai "suara perawat". Menjalankan jalur sinyal yang sama dengan yang asli.
  */
-export class LoopbackDoctor {
+export class LoopbackNurse {
   private pc: RTCPeerConnection;
   private pending: RTCIceCandidateInit[] = [];
   constructor(stream: MediaStream, private callId: string, private deliver: (frame: { code: string; data: Record<string, unknown> }) => void) {
@@ -89,7 +92,7 @@ export class LoopbackDoctor {
     stream.getTracks().forEach((t) => this.pc.addTrack(t.clone(), stream));
     this.pc.onicecandidate = (ev) => { if (ev.candidate) deliver({ code: "CALL_SIGNAL", data: { call_id: callId, kind: "ice", payload: ev.candidate.toJSON() } }); };
   }
-  /** Frame dari HMI ke "dokter". */
+  /** Frame dari HMI ke "perawat". */
   async fromHmi(code: string, data: Record<string, unknown>) {
     if (data.call_id !== this.callId) return;
     if (code === "CALL_ACCEPT") {

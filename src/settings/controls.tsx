@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isValidElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../ui/Icon";
 
 /** Kontrol dasar dunia nevo (Pengaturan). Satu kosakata untuk semua submenu. */
@@ -17,11 +17,13 @@ export function Panel({ icon, tone, title, desc, aside, children }: { icon?: Ico
 }
 
 export function Row({ title, desc, children, stack }: { title: ReactNode; desc?: ReactNode; children?: ReactNode; stack?: boolean }) {
+  // Baris berisi saklar jadi <label>: seluruh baris area sentuh (saklar sendiri hanya 32 px) dan judulnya label terlihat.
+  const Tag = isValidElement(children) && children.type === Switch ? "label" : "div";
   return (
-    <div className="nvRow" data-stack={stack ? "" : undefined}>
+    <Tag className="nvRow" data-stack={stack ? "" : undefined}>
       <div><b>{title}</b>{desc && <small>{desc}</small>}</div>
       {children}
-    </div>
+    </Tag>
   );
 }
 

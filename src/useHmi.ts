@@ -4,6 +4,7 @@ import { RobotLink, type LinkInfo, type LinkNotice, type SocketFactory, type Soc
 import { migrate, type LinkConfig } from "./link/config";
 import { KEY_CONFIG, loadDeviceToken, loadInstanceId, saveDeviceToken } from "./link/storage";
 import { isNative } from "./native";
+import { loadTelemetry, reduceTelemetry, saveTelemetry, type Telemetry } from "./link/telemetry";
 
 /** Konfigurasi tersimpan (non-rahasia). Token perangkat disimpan terpisah (link/storage.ts). */
 export function loadConfig(): LinkConfig {
@@ -39,6 +40,7 @@ export function useHmi({ autoConnect = true, override = null }: { autoConnect?: 
   const [paired, setPaired] = useState(false);
   const [instanceId, setInstanceId] = useState<string | null>(null);
   const [log, setLog] = useState<FrameLogLine[]>([]);
+  const [telemetry, setTelemetry] = useState<Telemetry>(() => loadTelemetry());
   const ident = useRef<{ instanceId: string; token: string | null } | null>(null);
   const link = useRef<RobotLink | null>(null);
   const linkCfg = useRef<string>("");
@@ -51,12 +53,16 @@ export function useHmi({ autoConnect = true, override = null }: { autoConnect?: 
 
   const inject = useCallback((frame: unknown) => {
     setHmi((s) => reduce(s, frame, Date.now()));
+    setTelemetry((t) => reduceTelemetry(t, frame, Date.now()));
     const f = frame as { code?: unknown; data?: unknown } | null;
     if (f && typeof f.code === "string" && f.data && typeof f.data === "object") listeners.current.forEach((fn) => fn({ code: f.code as string, data: f.data as Record<string, unknown> }));
   }, []);
   /** Langganan semua frame yang masuk (jaringan + simulator), mis. untuk CALL_*. Mengembalikan fungsi berhenti. */
   const subscribe = useCallback((fn: (f: { code: string; data: Record<string, unknown> }) => void) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; }, []);
   const onNotice = useCallback((fn: (n: LinkNotice) => void) => { noticeListeners.current.add(fn); return () => { noticeListeners.current.delete(fn); }; }, []);
+
+  // simpan baterai + peta terakhir (jarang berubah; tidak tiap POSITION)
+  useEffect(() => { saveTelemetry(telemetry); }, [telemetry.battery, telemetry.map]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const id = setInterval(() => setHmi((s) => tick(s, Date.now())), 1000);
@@ -135,7 +141,7 @@ export function useHmi({ autoConnect = true, override = null }: { autoConnect?: 
     return ok;
   }, [addLog]);
 
-  return { hmi, cfg, setCfg, info, paired, instanceId, log, inject, subscribe, onNotice, connect, disconnect, pair, unpair, takeover, send };
+  return { hmi, cfg, setCfg, info, paired, instanceId, log, telemetry, inject, subscribe, onNotice, connect, disconnect, pair, unpair, takeover, send };
 }
 
 export type HmiApi = ReturnType<typeof useHmi>;

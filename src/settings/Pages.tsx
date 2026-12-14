@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../ui/Icon";
+import { EMPTY } from "../ui/empty";
 import { Face, FACE_MODES } from "../face/Face";
 import { EXPRESSION_NAMES } from "../face/expressions";
 import { STATE_LABELS, type RobotState } from "../states/machine";
 import { STATE_FRAMES } from "../sim/stateFrames";
 import { CATALOG, defaultPick, type Pick } from "../sim/catalog";
 import { isNative } from "../native";
+import { useNight } from "../theme";
 import { CUE_LABEL, CUES, type Cue } from "../audio/sfx";
 import { TRANSPORT_LABEL, endpoint } from "../link/config";
 import { Btn, ConfirmBtn, Field, Note, Panel, Range, Row, Seg, Switch } from "./controls";
@@ -47,6 +49,7 @@ export function UsbPage({ ctx }: P) {
 
 export function SoundDisplayPage({ ctx }: P) {
   const { prefs, setPrefs, voice } = ctx;
+  const night = useNight(prefs.timeOfDay);
   return (
     <div className="nvPage">
       <div className="nvCols">
@@ -54,8 +57,8 @@ export function SoundDisplayPage({ ctx }: P) {
           <Panel title="Layar" desc={isNative() ? "Mengatur kecerahan tablet langsung." : "Di browser hanya meredupkan tampilan; di APK mengatur kecerahan tablet."}>
             <div className="nvRows">
               <Row title="Kecerahan"><Range label="Kecerahan" min={10} max={100} unit="%" value={prefs.brightness} onChange={(v) => setPrefs({ brightness: v })} /></Row>
-              <Row title="Suasana kamar 3D" desc="Otomatis: malam pukul 18.00–05.59 mengikuti jam tablet.">
-                <Seg label="Siang atau malam" value={prefs.timeOfDay} options={[["auto", "Otomatis"], ["day", "Siang"], ["night", "Malam"]]} onChange={(v) => setPrefs({ timeOfDay: v })} />
+              <Row title="Suasana pagi/malam" desc="Kamar 3D, wajah Lentera, layar Bersiap dan Memetakan. Otomatis: malam pukul 18.00–05.59 mengikuti jam tablet.">
+                <Seg label="Pagi atau malam" value={prefs.timeOfDay} options={[["auto", "Otomatis"], ["day", "Pagi"], ["night", "Malam"]]} onChange={(v) => setPrefs({ timeOfDay: v })} />
               </Row>
               <Row title="Kedipan mata" desc="Waktunya acak di sekitar nilai ini.">
                 <Range label="Kedip tiap" min={1} max={8} step={0.5} unit=" dtk" value={prefs.blinkEverySec} onChange={(v) => setPrefs({ blinkEverySec: v })} />
@@ -66,7 +69,7 @@ export function SoundDisplayPage({ ctx }: P) {
             <div className="nvChoices" role="radiogroup" aria-label="Mode wajah" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
               {FACE_MODES.map((m) => (
                 <button key={m.id} type="button" role="radio" aria-checked={ctx.face.mode === m.id} className="nvChoice nvFaceChoice" onClick={() => ctx.face.setMode(m.id)}>
-                  <span className="nvFaceArt"><Face mode={m.id} expression="friendly" reducedMotion /></span>
+                  <span className="nvFaceArt"><Face mode={m.id} expression="friendly" reducedMotion night={night} /></span>
                   <b>{m.label}</b>
                   <span className="nvTick" aria-hidden="true"><Icon name="check" size={14} strokeWidth={3} /></span>
                 </button>
@@ -79,7 +82,7 @@ export function SoundDisplayPage({ ctx }: P) {
             <div className="nvRows">
               <Row title="Robot berbicara" desc="Membacakan aturan pakai persis seperti teks di layar."><Switch label="Robot berbicara" checked={prefs.voiceOn} onChange={(v) => setPrefs({ voiceOn: v })} /></Row>
               <Row title="Volume utama"><Range label="Volume utama" min={0} max={100} unit="%" value={prefs.volume} onChange={(v) => setPrefs({ volume: v })} /></Row>
-              <Row title="Volume suara dokter"><Range label="Volume suara dokter" min={0} max={100} unit="%" value={prefs.voiceVolume} onChange={(v) => setPrefs({ voiceVolume: v })} /></Row>
+              <Row title="Volume suara perawat"><Range label="Volume suara perawat" min={0} max={100} unit="%" value={prefs.voiceVolume} onChange={(v) => setPrefs({ voiceVolume: v })} /></Row>
               <Row title="Kecepatan bicara"><Range label="Kecepatan bicara" min={0.6} max={1.3} step={0.05} unit="×" value={prefs.voiceRate} onChange={(v) => setPrefs({ voiceRate: v })} /></Row>
               <Row title="Klip suara" desc={voice.missing.length ? `Belum direkam: ${voice.missing.join(" · ")}` : "Semua kalimat terakhir punya rekaman."}>
                 <div className="nvActions">
@@ -133,7 +136,7 @@ export function CameraPage({ ctx }: P) {
                   {vision.status === "off" ? "Mati" : vision.status === "loading" ? "Memuat model…" : vision.status === "on" ? (vision.present ? "Ada orang" : "Tidak ada orang") : `Galat: ${vision.error}`}
                 </span>
               </Row>
-              <Row title="Balik arah kiri-kanan" desc="Nyalakan bila mata robot menoleh ke arah yang salah."><Switch label="Balik arah kamera" checked={prefs.flipCamera} onChange={(v) => setPrefs({ flipCamera: v })} /></Row>
+              <Row title="Balik arah kiri-kanan" desc="Nyalakan bila mata robot menoleh ke arah yang salah."><Switch label="Balik arah kiri-kanan" checked={prefs.flipCamera} onChange={(v) => setPrefs({ flipCamera: v })} /></Row>
               <Row title="Kepekaan lambaian">
                 <Seg label="Kepekaan lambaian" value={prefs.waveSensitivity} options={[["low", "Rendah"], ["mid", "Sedang"], ["high", "Tinggi"]]} onChange={(v) => setPrefs({ waveSensitivity: v })} />
               </Row>
@@ -164,14 +167,13 @@ export function CallPage({ ctx }: P) {
   return (
     <div className="nvPage">
       <div className="nvCols">
-        <Panel title="Panggilan dokter" desc="Pasien bisa memanggil dokter dengan melambai saat robot bertanya; dokter juga bisa menelepon tablet. Kamera dan mikrofon butuh koneksi aman (HTTPS).">
+        <Panel title="Panggilan suara perawat" desc="Perawat menelepon tablet dari web monitoring; tablet mengangkat otomatis dan pasien cukup bicara. Panggilan diakhiri dari web. Mikrofon butuh koneksi aman (HTTPS).">
           <div className="nvRows">
-            <Row title="Jawab otomatis" desc="Panggilan dari dokter langsung tersambung tanpa sentuhan pasien."><Switch label="Jawab otomatis panggilan dokter" checked={call.settings.autoAnswer} onChange={(v) => call.setSettings({ ...call.settings, autoAnswer: v })} /></Row>
             <Row title="Status panggilan"><span className="nvPill" data-tone={idle ? undefined : "warn"}>{idle ? "Tidak ada panggilan" : call.phase}</span></Row>
           </div>
           <div className="nvActions" style={{ marginTop: 12 }}>
-            <Btn kind="primary" icon="phone" disabled={!idle} onClick={call.start}>Panggil dokter</Btn>
-            <Btn icon="stethoscope" disabled={!idle} onClick={call.simulateIncoming}>Dokter tiruan menelepon</Btn>
+            <Btn kind="primary" icon="phone" disabled={!idle} onClick={call.simulateIncoming}>Uji: perawat tiruan menelepon</Btn>
+            <Btn icon="phone" disabled={!idle} onClick={call.start}>Uji: telepon web perawat</Btn>
           </div>
         </Panel>
         <Panel title="Server ICE" desc="Kosong ([]) = hanya jaringan lokal (rumah sakit).">
@@ -243,10 +245,10 @@ export function DiagnosticsPage({ ctx }: P) {
           <Panel title="Robot" desc="Keadaan yang dibaca dari frame robot.">
             <dl className="nvKV">
               <dt>Keadaan</dt><dd>{STATE_LABELS[s.state]}</dd>
-              <dt>Tujuan</dt><dd className="num">{s.sequence ?? "—"}</dd>
-              <dt>Baterai</dt><dd className="num">{s.battery !== null ? `${s.battery}%` : "—"}</dd>
-              <dt>Kesiapan</dt><dd>{s.init ? `${s.init.status}${s.init.mode ? ` · ${s.init.mode}` : ""}` : "—"}</dd>
-              <dt>Galat</dt><dd>{s.error ?? "—"}</dd>
+              <dt>Tujuan</dt><dd className="num">{s.sequence ?? EMPTY}</dd>
+              <dt>Baterai</dt><dd className="num">{s.battery !== null ? `${s.battery}%` : EMPTY}</dd>
+              <dt>Kesiapan</dt><dd>{s.init ? `${s.init.status}${s.init.mode ? ` · ${s.init.mode}` : ""}` : EMPTY}</dd>
+              <dt>Galat</dt><dd>{s.error ?? "tidak ada"}</dd>
             </dl>
           </Panel>
           <Panel title="Aplikasi & sambungan">
@@ -254,7 +256,7 @@ export function DiagnosticsPage({ ctx }: P) {
               <dt>Versi</dt><dd className="num">HMI NEVO {ctx.version}</dd>
               <dt>Platform</dt><dd>{isNative() ? "APK Android" : "Browser"}</dd>
               <dt>Jalur</dt><dd>{TRANSPORT_LABEL[hmi.cfg.transport]}</dd>
-              <dt>Alamat</dt><dd className="mono">{endpoint(hmi.cfg) || "—"}</dd>
+              <dt>Alamat</dt><dd className="mono">{endpoint(hmi.cfg) || EMPTY}</dd>
               <dt>Sambungan</dt><dd>{LINK_LABEL[hmi.info.status]}{hmi.info.detail ? ` · ${hmi.info.detail}` : ""}</dd>
               <dt>Instance</dt><dd className="mono">{hmi.instanceId ?? "…"}</dd>
               <dt>Token</dt><dd>{hmi.paired ? "tersimpan (disamarkan)" : "belum ada"}</dd>
@@ -277,9 +279,10 @@ export function DeveloperPage({ ctx }: P) {
       <Note tone="warn" icon="wrench">Alat pengembang menyuntik frame tiruan ke layar. Jangan dipakai saat robot sedang melayani pasien.</Note>
       <div className="nvCols">
         <div className="nvCol">
-          <Panel title="Demo pengantaran" desc="Robot menyala → menerima tugas → tiba → scan gelang otomatis → aturan pakai → berputar → diambil → pulang.">
+          <Panel title="Demo" desc="Pengantaran: robot menyala → menerima tugas → tiba → scan gelang otomatis → aturan pakai → berputar → ambil di tray 3D → pulang. Pemetaan: Bersiap → Memetakan (3 titik) → kembali ke navigasi. Ganti Pagi/Malam di Layar & suara.">
             <div className="nvActions">
               <Btn kind="primary" icon="play" busy={dev.running} onClick={dev.run}>{dev.running ? "Demo berjalan" : "Jalankan demo"}</Btn>
+              <Btn icon="map" disabled={dev.running} onClick={dev.runMapping}>Demo pemetaan</Btn>
               {dev.running && <Btn icon="close" onClick={dev.stop}>Hentikan</Btn>}
             </div>
             <div className="nvRows" style={{ marginTop: 8 }}>

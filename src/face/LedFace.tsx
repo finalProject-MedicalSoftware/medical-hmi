@@ -52,13 +52,13 @@ export function LedFace({ expression, gaze = { x: 0, y: 0 }, blink, speaking, re
     <svg viewBox="0 0 240 160" preserveAspectRatio="xMidYMid meet" role="img" aria-label={EMOJI[expression]} data-mode="led" data-expression={expression}
       style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }}>
       <defs>
-        <filter id="led-glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.6" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+
         {/* titik mati sebagai pola: menutup seluruh layar (di luar kanvas 240×160) dengan satu elemen */}
         <pattern id="led-dot" width={S} height={S} patternUnits="userSpaceOnUse"><circle cx={4} cy={4} r={2.9} fill={ON} opacity={0.07} /></pattern>
       </defs>
       <rect x={-FAR} y={-FAR} width={240 + FAR * 2} height={160 + FAR * 2} fill={LED_BG} />
       <rect x={-FAR} y={-FAR} width={240 + FAR * 2} height={160 + FAR * 2} fill="url(#led-dot)" />
-      <g filter="url(#led-glow)">{lit}</g>
+      <g>{lit}</g>
     </svg>
   );
 }

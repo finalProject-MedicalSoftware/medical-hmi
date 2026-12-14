@@ -1,4 +1,5 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { resolveNight as resolveTheme, type TimeOfDay } from "../theme";
 import { Suspense, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { easeInOutCubic, easeInOutSine, easeOutBack, lerp, seg } from "./anim";
@@ -48,10 +49,9 @@ const LIE_POS = new THREE.Vector3(1.38, 0.8, -0.32);
 const LIE_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -Math.PI / 2));
 const PATIENT_POS = LIE_POS;
 
-/** Waktu tampilan kamar: "auto" mengikuti jam tablet (18.00–05.59 = malam). */
-export type TimeOfDay = "auto" | "day" | "night";
-export const isNightHour = (h: number) => h >= 18 || h < 6;
-const resolveNight = (tod: TimeOfDay) => (tod === "night" ? 1 : tod === "day" ? 0 : isNightHour(new Date().getHours()) ? 1 : 0);
+/** Waktu tampilan kamar: "auto" mengikuti jam tablet (18.00–05.59 = malam), lihat theme.ts. */
+export { isNightHour, type TimeOfDay } from "../theme";
+const resolveNight = (tod: TimeOfDay) => (resolveTheme(tod) ? 1 : 0);
 
 function Director({ phase, reduced, timeOfDay }: { phase: WorldPhase; reduced: boolean; timeOfDay: TimeOfDay }) {
   const { camera, clock, gl, scene } = useThree();

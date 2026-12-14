@@ -25,7 +25,7 @@ export interface SettingsCtx {
   call: { settings: CallSettings; setSettings: (c: CallSettings) => void; phase: string; start: () => void; simulateIncoming: () => void };
   face: { mode: FaceMode; setMode: (m: FaceMode) => void; override: Expression | null; setOverride: (e: Expression | null) => void };
   dev: {
-    running: boolean; run: () => void; stop: () => void; autoPickup: boolean; setAutoPickup: (v: boolean) => void;
+    running: boolean; run: () => void; runMapping: () => void; stop: () => void; autoPickup: boolean; setAutoPickup: (v: boolean) => void;
     picks: Pick[]; setPicks: (fn: (p: Pick[]) => Pick[]) => void; sendBrief: () => void;
     push: (frame: unknown, label: string) => void; forceState: (s: RobotState) => void;
     scan: (mrn: string) => void; sampleMrn: string;

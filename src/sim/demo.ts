@@ -10,6 +10,7 @@ export interface DemoStep { atMs: number; frame: unknown; label: string; code?: 
 export const SAMPLE_MRN = "SYN-MRN-001";
 export const SAMPLE_BRIEF = {
   sequence: 1,
+  placement: { tray: 1, compartment: 3 },
   // identitas dari SIMRS `hmi.patient` (hash MRN, inisial, alergi) + URL jadwal keluarga
   patient: { mrnHash: "eaff2c606ee1e36d086e312d2281d7837ef53617992fc8b5c48fba532dda4721", initials: "B.S.", allergies: ["Ibuprofen"] },
   scheduleUrl: "http://localhost:3000/jadwal/DELIV-DEMO?t=0.demo",
@@ -38,4 +39,33 @@ export const DEMO_STEPS: DemoStep[] = [
   { atMs: BOOT_MS + 7000, frame: { code: "POSITION", data: { x: 1.2, y: 0.4, yaw: 0, battery: 82 } }, label: "Berjalan menuju kamar" },
   { atMs: BOOT_MS + 12000, frame: { code: "BRIEF", data: SAMPLE_BRIEF }, label: "Ringkasan obat tujuan 1 (BRIEF)", code: "BRIEF" },
   { atMs: BOOT_MS + 12500, frame: { code: "GOAL_COMPLETE", data: { sequence: 1 } }, label: "Tiba di tujuan 1" },
+];
+
+/**
+ * Demo pemetaan (sama urutannya dengan robot: ACK MAPPING_START → restart stack ke nevo-mapping.service →
+ * READY mode mapping → titik ditandai dari web → ACK MAPPING_STOP → restart ke navigasi).
+ * Layar: Bersiap (mode pemetaan) → Memetakan + kartu titik → Bersiap (mode navigasi) → wajah.
+ */
+const ack = (command_id: string, status: string, extra: Record<string, unknown> = {}) => ({ code: "ACK", data: { command_id, status, ...extra } });
+const pos = (x: number, y: number) => ({ code: "POSITION", data: { x, y, yaw: 0, battery: 81 } });
+export const MAPPING_DEMO_STEPS: DemoStep[] = [
+  { atMs: 0, frame: ack("MAPPING_START", "STARTED"), label: "ACK MAPPING_START" },
+  { atMs: 400, frame: init("INITIALIZING", "System boot started. Waiting for grace period."), label: "INIT (stack pemetaan)" },
+  ...[2, 3, 4].map((sec) => ({ atMs: sec * 1000 + 400, frame: init("INITIALIZING", `Checking system topics… elapsed ${sec} s.`), label: `INIT memeriksa (${sec} dtk)` })),
+  { atMs: 5600, frame: init("READY", "All systems operational. Robot is ready."), label: "INIT READY" },
+  { atMs: 5800, frame: { code: "READY", data: { ...ROBOT, mode: "mapping", ready: true } }, label: "READY (mode mapping)" },
+  { atMs: 7000, frame: pos(0.4, 0.2), label: "POSITION" },
+  { atMs: 9000, frame: pos(1.25, -0.5), label: "POSITION" },
+  { atMs: 9600, frame: ack("MAPPING_FLAG", "FLAGGED", { goal_name: "Bed R-101 A" }), label: "Titik 1 ditandai" },
+  { atMs: 12000, frame: { code: "MAPPING_STATUS", data: { mode: "MAPPING", coverage: 0.34 } }, label: "Cakupan 34%" },
+  { atMs: 13500, frame: pos(1.9, 0.35), label: "POSITION" },
+  { atMs: 14200, frame: ack("MAPPING_FLAG", "FLAGGED", { goal_name: "Bed R-102 A" }), label: "Titik 2 ditandai" },
+  { atMs: 18000, frame: pos(2.1, 1.4), label: "POSITION" },
+  { atMs: 18600, frame: ack("MAPPING_FLAG", "FLAGGED", { goal_name: "Bed R-103 A" }), label: "Titik 3 ditandai" },
+  { atMs: 21000, frame: { code: "MAPPING_STATUS", data: { mode: "MAPPING", coverage: 0.71 } }, label: "Cakupan 71%" },
+  { atMs: 25000, frame: ack("MAPPING_STOP", "STOPPED"), label: "ACK MAPPING_STOP" },
+  { atMs: 25400, frame: init("INITIALIZING", "System boot started. Waiting for grace period."), label: "INIT (stack navigasi)" },
+  ...[2, 3].map((sec) => ({ atMs: 25400 + sec * 1000, frame: init("INITIALIZING", `Checking system topics… elapsed ${sec} s.`), label: `INIT memeriksa (${sec} dtk)` })),
+  { atMs: 29500, frame: init("READY", "All systems operational. Robot is ready."), label: "INIT READY" },
+  { atMs: 29700, frame: { code: "READY", data: { ...ROBOT, mode: "navigation", ready: true } }, label: "READY (mode navigasi)" },
 ];

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEMO_STEPS, SAMPLE_BRIEF, BOOT_MS } from "./demo";
+import { DEMO_STEPS, MAPPING_DEMO_STEPS, SAMPLE_BRIEF, BOOT_MS } from "./demo";
 import { initial, reduce } from "../states/machine";
 import { parseBrief } from "../meds/types";
 
@@ -29,5 +29,21 @@ describe("skrip demo", () => {
   it("contoh BRIEF valid menurut parser", () => {
     expect(parseBrief(SAMPLE_BRIEF)?.items[2].dose).toBeNull();
     expect(parseBrief(SAMPLE_BRIEF)?.items[1].handling).toBe("COLD_CHAIN");
+  });
+  it("demo pemetaan: Bersiap (mode pemetaan) → Memetakan 3 titik → Bersiap (mode navigasi) → IDLE", () => {
+    let s = initial(0), prev = -1;
+    const seen: string[] = [];
+    for (const st of MAPPING_DEMO_STEPS) {
+      expect(st.atMs).toBeGreaterThanOrEqual(prev);
+      prev = st.atMs;
+      s = reduce(s, st.frame, st.atMs);
+      const tag = `${s.state}:${s.init?.mode ?? "-"}`;
+      if (seen[seen.length - 1] !== tag) seen.push(tag);
+    }
+    expect(seen).toContain("BOOTING:MAPPING");
+    expect(seen).toContain("MAPPING:MAPPING");
+    expect(seen).toContain("BOOTING:NAVIGATION");
+    expect(s.state).toBe("IDLE");
+    expect(s.mapping?.flags.map((f) => f.label)).toEqual(["Bed R-101 A", "Bed R-102 A", "Bed R-103 A"]);
   });
 });

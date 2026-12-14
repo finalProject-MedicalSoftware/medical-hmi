@@ -6,7 +6,7 @@ import type { Brief } from "./types";
 /** Garis waktu presentasi di depan pasien: sapaan -> tiap obat (tiap langkah) -> selesai. Murni, mudah diuji. */
 export type Entry =
   | { kind: "greet"; ms: number; say: string }
-  /** Jeda tanya setelah tiba: robot diam menunggu lambaian (panggil dokter); tanpa respons → lanjut. */
+  /** Jeda tanya setelah tiba: robot diam menunggu lambaian (panggil perawat); tanpa respons → lanjut. */
   | { kind: "ask"; ms: number; say: string }
   | { kind: "step"; ms: number; say: string; itemIndex: number; itemCount: number; itemName: string; step: Step; stepIndex: number; stepCount: number }
   /** Scan gelang: presentasi DITAHAN di sini sampai gelang cocok (atau perawat melewati lewat mode perawat). */

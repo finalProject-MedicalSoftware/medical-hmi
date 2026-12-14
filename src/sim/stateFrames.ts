@@ -15,6 +15,7 @@ export const STATE_FRAMES: Partial<Record<RobotState, unknown>> = {
   NOT_COLLECTED: { code: "PHASE", data: { sequence: 1, phase: "NOT_COLLECTED" } },
   STUCK: { code: "ROBOT_STUCK", data: { sequence: 1, reason: "simulasi" } },
   LOW_BATTERY: { code: "POSITION", data: { battery: 12 } },
+  MAPPING: { code: "READY", data: { mode: "mapping", ready: true } },
   ERROR: { code: "INIT", data: { status: "FAILED", init_message: "Global timeout (60 s). No /amcl_pose received." } },
 };
 

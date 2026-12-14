@@ -39,5 +39,7 @@ export function buildBrief(picks: Pick[], sequence = 1) {
       dose: { amount: p.amount, unit: c.doseUnit, timesPerDay: p.timesPerDay, mealTiming: p.mealTiming, durationDays: p.durationDays, route: c.route, note: null },
     }];
   });
-  return { sequence, items };
+  // Contoh letak: tujuan ke-n di kompartemen ke-n (tray 1 atas dulu), sama seperti nomor 0–11 di dashboard.
+  const n = Math.max(0, sequence - 1) % 12;
+  return { sequence, items, placement: { tray: Math.floor(n / 6) + 1, compartment: (n % 6) + 1 } };
 }

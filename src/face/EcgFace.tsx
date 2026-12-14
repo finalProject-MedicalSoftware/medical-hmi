@@ -50,7 +50,6 @@ export function EcgFace({ expression, gaze = { x: 0, y: 0 }, blink, speaking, re
       style={{ width: "100%", height: "100%", display: "block", overflow: "visible" }}>
       <defs>
         {/* area filter tetap (userSpaceOnUse): garis datar saat tidur punya bbox setinggi 0 dan akan hilang dengan area relatif */}
-        <filter id="ecg-glow" filterUnits="userSpaceOnUse" x={-FAR} y={-FAR} width={240 + FAR * 2} height={160 + FAR * 2}><feGaussianBlur stdDeviation="2" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
         <clipPath id="ecg-mouth"><rect x={92} y={110} width={56} height={34} /></clipPath>
         {/* kertas EKG sebagai pola: kotak kecil 12, kotak besar 60; menutup seluruh layar di luar kanvas */}
         <pattern id="ecg-grid" width={60} height={60} patternUnits="userSpaceOnUse">
@@ -60,7 +59,7 @@ export function EcgFace({ expression, gaze = { x: 0, y: 0 }, blink, speaking, re
       </defs>
       <rect x={-FAR} y={-FAR} width={240 + FAR * 2} height={160 + FAR * 2} fill={ECG_BG} />
       <rect x={-FAR} y={-FAR} width={240 + FAR * 2} height={160 + FAR * 2} fill="url(#ecg-grid)" />
-      <g filter="url(#ecg-glow)" fill="none" stroke={LINE} strokeWidth={3.2} strokeLinejoin="round" strokeLinecap="round">
+      <g fill="none" stroke={LINE} strokeWidth={3.2} strokeLinejoin="round" strokeLinecap="round">
         <path d={d} />
         {talking ? (
           <g clipPath="url(#ecg-mouth)">

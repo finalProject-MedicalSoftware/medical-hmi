@@ -106,6 +106,7 @@ export function LinkFigure({ transport, status, paired, info, summary, body }: L
     tabIndex: 0, role: "button" as const, "aria-label": info[p],
     onMouseEnter: () => setFocus(p), onMouseLeave: () => setFocus(null), onFocus: () => setFocus(p), onBlur: () => setFocus(null),
     onClick: () => setFocus((f) => (f === p ? null : p)),
+    onKeyDown: (e: { key: string; preventDefault: () => void }) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setFocus((f) => (f === p ? null : p)); } },
     "data-focus": focus === p ? "" : undefined, className: "lb-part",
   });
 

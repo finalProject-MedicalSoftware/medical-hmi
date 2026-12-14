@@ -5,10 +5,10 @@ import { useVision } from "../vision/useVision";
 import type { RobotState } from "../states/machine";
 import { Stage } from "../Stage";
 import { useHmi } from "../useHmi";
-import { migrate, type LinkConfig } from "../link/config";
+import { migrate, validate, type LinkConfig } from "../link/config";
 import { CallOverlay } from "../call/CallOverlay";
 import { useCall, loadCallSettings, saveCallSettings, type CallSettings } from "../call/useCall";
-import { DEMO_STEPS, SAMPLE_BRIEF, SAMPLE_MRN } from "../sim/demo";
+import { DEMO_STEPS, MAPPING_DEMO_STEPS, SAMPLE_BRIEF, SAMPLE_MRN } from "../sim/demo";
 import { CATALOG, buildBrief, defaultPick, type Pick } from "../sim/catalog";
 import { STATE_FRAMES } from "../sim/stateFrames";
 import { usePrefs } from "../prefs";
@@ -17,9 +17,21 @@ import { commandCue, playSfx, preloadSfx, STATE_CUE, type Cue } from "../audio/s
 import { keepScreenOn, setDeviceBrightness } from "../native";
 import { Settings, type SectionId } from "../settings/Settings";
 import type { SettingsCtx } from "../settings/context";
+import { KEY_SETUP_DONE, SetupSheet } from "../settings/Setup";
+import { KEY_CONFIG } from "../link/storage";
+import { bootLink, Intro } from "../intro/Intro";
+import { GooeyToaster } from "goey-toast";
+import "goey-toast/styles.css";
+import { notify, setNotifyGate } from "../ui/notify";
 
 const VERSION = "0.2.0";
 const params = new URLSearchParams(window.location.search);
+const QA_TOD = (["auto", "day", "night"] as const).find((v) => v === params.get("tod"));
+/** QA visual atau tata letak pengembangan: tanpa pembuka dan tanpa penyiapan agar tangkapan layar tetap sama. */
+const QA_VISUAL = ["state", "expr", "settings", "face", "tod"].some((k) => params.has(k)) || params.get("layout") === "sidebar";
+/** Pembuka hanya di depan state tenang; robot bertugas, Bersiap, atau henti darurat langsung tampil. */
+const CALM = new Set<RobotState>(["IDLE", "SLEEPING"]);
+const firstRun = () => { try { return !localStorage.getItem(KEY_CONFIG) && !localStorage.getItem(KEY_SETUP_DONE); } catch { return false; } };
 
 /** Simulasi scanner genggam mode keyboard (HID): kirim karakter beruntun cepat lalu Enter. */
 function typeScan(text: string) {
@@ -54,7 +66,8 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   const [prefs, setPrefs] = usePrefs();
   // QA: ?settings=<submenu> membuka Pengaturan langsung (tanpa Mode Perawat)
   const [settingsOpen, setSettingsOpen] = useState(params.has("settings"));
-  const [mode, setModeState] = useState<FaceMode>(() => { try { const v = localStorage.getItem("nevo-hmi-face"); return isFaceMode(v) ? v : "care"; } catch { return "care"; } });
+  // QA: ?face=<mode> dan ?tod=auto|day|night menimpa sementara (tidak disimpan)
+  const [mode, setModeState] = useState<FaceMode>(() => { const q = params.get("face"); if (isFaceMode(q)) return q; try { const v = localStorage.getItem("nevo-hmi-face"); return isFaceMode(v) ? v : "care"; } catch { return "care"; } });
   const setMode = (m: FaceMode) => { setModeState(m); try { localStorage.setItem("nevo-hmi-face", m); } catch { /* abaikan */ } };
   const [faceOverride, setFaceOverride] = useState<Expression | null>((params.get("expr") as Expression | null) ?? null);
   const [visionOn, setVisionOnState] = useState<boolean>(() => { try { return localStorage.getItem("nevo-hmi-vision") === "1"; } catch { return false; } });
@@ -91,7 +104,11 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   const sfxRef = useRef((_c: Cue | null) => {});
   const onSend = useCallback((code: string, data: Record<string, unknown> = {}) => {
     sfxRef.current(commandCue(code));
-    const real = send(code, data);
+    // Selama demo, frame robot dibuat lokal: perintah HMI (PRESENT_DONE, PICKUP_CONFIRM, laporan) TIDAK dikirim ke
+    // robot/gateway walau tersambung. Dulu PRESENT_DONE terkirim ke gateway, robot simulasi tidak jalan, dan layar
+    // tertahan di "Sudah jelas? Terima kasih"; sekaligus mencegah demo memutar robot sungguhan.
+    // Henti darurat SELALU dikirim ke robot.
+    const real = demoRef.current && code !== "EMERGENCY_STOP" ? false : send(code, data);
     if (!real) simulateRobot(code);
   }, [send, simulateRobot]);
 
@@ -100,6 +117,12 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     stopDemo(); setDemo(true); setSettingsOpen(false);
     push(STATE_FRAMES.IDLE, "reset demo");
     DEMO_STEPS.forEach((st) => later(st.atMs, () => push(st.code === "BRIEF" ? { code: "BRIEF", data: { ...brief(), patient: SAMPLE_BRIEF.patient, scheduleUrl: SAMPLE_BRIEF.scheduleUrl } } : st.frame, st.label)));
+  };
+  const runMappingDemo = () => {
+    stopDemo(); setDemo(true); setSettingsOpen(false);
+    push(STATE_FRAMES.IDLE, "reset demo pemetaan");
+    MAPPING_DEMO_STEPS.forEach((st) => later(st.atMs, () => push(st.frame, st.label)));
+    later(MAPPING_DEMO_STEPS[MAPPING_DEMO_STEPS.length - 1].atMs + 500, () => setDemo(false));
   };
   const onScanWait = useCallback((waiting: boolean) => {
     if (!waiting || !demoRef.current) return;
@@ -160,6 +183,63 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vision.waves, idleLike, inject]);
 
+  // pembuka → wajah menyapa (ekspresi greeting ~3 dtk), hanya bila robot sedang tenang
+  const [intro, setIntro] = useState(!QA_VISUAL);
+  const endIntro = useCallback(() => setIntro(false), []);
+  const greeted = useRef(QA_VISUAL);
+  useEffect(() => {
+    if (intro && !CALM.has(hmi.hmi.state)) { greeted.current = true; setIntro(false); }
+  }, [intro, hmi.hmi.state]);
+  useEffect(() => {
+    if (intro || greeted.current) return;
+    greeted.current = true;
+    setFaceOverride((o) => o ?? "greeting");
+    sfx("wake");
+    // tanpa cleanup: StrictMode menjalankan efek dua kali, dan greeted mencegah jalan kedua memasang ulang timer
+    setTimeout(() => setFaceOverride((o) => (o === "greeting" ? null : o)), 3000);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intro]);
+  // sapaan tidak boleh tertinggal di wajah bila robot mulai bertugas dalam 3 dtk itu
+  useEffect(() => { if (!CALM.has(hmi.hmi.state)) setFaceOverride((o) => (o === "greeting" ? null : o)); }, [hmi.hmi.state]);
+
+  // penyiapan pertama kali: tunggu identitas perangkat termuat (paired baru pasti setelah instanceId ada)
+  const [setup, setSetup] = useState(false);
+  const setupChecked = useRef(QA_VISUAL || !!override);
+  useEffect(() => {
+    if (intro || setupChecked.current || hmi.instanceId === null) return;
+    setupChecked.current = true;
+    // konfigurasi .env yang sudah lengkap (WS lokal/USB, atau gateway yang sudah dipasangkan) tidak diganggu
+    const c = hmi.cfg;
+    const incomplete = c.transport === "sim" || validate(c).length > 0 || (c.transport === "gateway" && !hmi.paired);
+    if (firstRun() && incomplete && CALM.has(hmi.hmi.state)) setSetup(true);
+  }, [intro, hmi.instanceId, hmi.paired, hmi.cfg, hmi.hmi.state]);
+  useEffect(() => { if (hmi.hmi.state === "EMERGENCY_STOP") setSetup(false); }, [hmi.hmi.state]);
+
+  // notifikasi hanya untuk staf (Pengaturan/penyiapan terbuka) dan tidak pernah menutupi henti darurat
+  const staffView = settingsOpen || setup || docked;
+  useEffect(() => { setNotifyGate({ staff: staffView, estop: hmi.hmi.state === "EMERGENCY_STOP" }); }, [staffView, hmi.hmi.state]);
+  const prevLink = useRef(hmi.info.status);
+  useEffect(() => {
+    const was = prevLink.current, now = hmi.info.status;
+    prevLink.current = now;
+    if (was === now || hmi.cfg.transport === "sim") return;
+    const id = "link";
+    if (now === "session") notify.success(`Tersambung ke robot ${hmi.cfg.robotId}`, undefined, id);
+    else if (now === "retrying" && was === "session") notify.warning("Sambungan terputus", "Tablet mencoba lagi otomatis.", id);
+    else if (now === "failed") notify.error("Gagal tersambung", "Periksa Wi-Fi tablet dan alamat, lalu sambung lagi.", id);
+    else if (now === "revoked") notify.error("Tablet dicabut", "Pasangkan ulang dengan kode baru dari admin.", id);
+    else if (now === "replaced") notify.warning("Sesi diambil alih", "Perangkat lain sekarang memegang sesi tablet ini.", id);
+  }, [hmi.info.status, hmi.cfg.transport, hmi.cfg.robotId]);
+
+  // titik amber untuk staf: sambungan robot masih bermasalah > 5 dtk (tanpa teks, pasien tidak terganggu)
+  const linkDown = hmi.cfg.transport !== "sim" && hmi.info.status !== "session";
+  const [linkDot, setLinkDot] = useState(false);
+  useEffect(() => {
+    if (!linkDown) { setLinkDot(false); return; }
+    const id = setTimeout(() => setLinkDot(true), 5000);
+    return () => clearTimeout(id);
+  }, [linkDown]);
+
   const [nativeBright, setNativeBright] = useState(false);
   useEffect(() => { void keepScreenOn(); }, []);
   useEffect(() => { void setDeviceBrightness(prefs.brightness).then(setNativeBright); }, [prefs.brightness]);
@@ -177,7 +257,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     call: { settings: callSettings, setSettings: setCallSettings, phase: call.call.phase, start: () => void call.start(), simulateIncoming: () => void call.simulateIncoming() },
     face: { mode, setMode, override: faceOverride, setOverride: setFaceOverride },
     dev: {
-      running: demoRunning, run: runDemo, stop: stopDemo, autoPickup, setAutoPickup, picks, setPicks,
+      running: demoRunning, run: runDemo, runMapping: runMappingDemo, stop: stopDemo, autoPickup, setAutoPickup, picks, setPicks,
       sendBrief: () => push({ code: "BRIEF", data: { ...brief(), scheduleUrl: SAMPLE_BRIEF.scheduleUrl } }, "BRIEF"), push, forceState, scan: typeScan, sampleMrn: SAMPLE_MRN,
     },
     version: VERSION,
@@ -187,9 +267,9 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     <div className="stage" onPointerMove={onPointer} onPointerLeave={() => setGaze(undefined)}>
       <Stage hmi={hmi.hmi} mode={mode} voice={voice} waves={vision.waves + fakeWaves} paused={call.call.phase !== "idle"}
         onCallRequest={() => void call.start()} blinkEverySec={prefs.blinkEverySec} gaze={visionOn ? vision.gaze : gaze} reduced={reducedMotion}
-        timeOfDay={prefs.timeOfDay} override={faceOverride} onSend={onSend} onScanWait={onScanWait} onCue={sfx}
+        timeOfDay={QA_TOD ?? prefs.timeOfDay} override={faceOverride} onSend={onSend} onScanWait={onScanWait} onCue={sfx}
         onOpenSettings={docked ? undefined : () => setSettingsOpen(true)} onLocalFrame={(f) => inject(f)} />
-      <CallOverlay reduced={reducedMotion} volume={(prefs.volume / 100) * (prefs.voiceVolume / 100)} call={call.call} local={call.local} remote={call.remote} error={call.error} onAccept={call.accept} onDecline={call.decline} onHangup={call.hangup} />
+      <CallOverlay reduced={reducedMotion} mode={mode} volume={(prefs.volume / 100) * (prefs.voiceVolume / 100)} call={call.call} local={call.local} remote={call.remote} error={call.error} />
     </div>
   );
 
@@ -197,6 +277,10 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     <div className={docked ? "sim simDocked" : "kioskWrap"}>
       {stageEl}
       {docked ? <div className="simSettings"><Settings ctx={ctx} docked initial={(params.get("settings") || undefined) as SectionId | undefined} /></div> : settingsOpen && <Settings ctx={ctx} initial={(params.get("settings") || undefined) as SectionId | undefined} onClose={() => setSettingsOpen(false)} />}
+      {setup && !settingsOpen && <SetupSheet ctx={ctx} onDone={() => setSetup(false)} />}
+      {linkDot && linkDown && !docked && !intro && call.call.phase === "idle" && hmi.hmi.state !== "EMERGENCY_STOP" && <span className="linkDot" role="img" aria-label="Sambungan robot bermasalah" />}
+      {intro && <Intro reduced={reducedMotion} link={bootLink(hmi.cfg, hmi.info.status, hmi.instanceId !== null)} onDone={endIntro} />}
+      <GooeyToaster position="top-center" offset={16} theme="light" preset="smooth" spring={!reducedMotion} sound={false} closeOnEscape={false} visibleToasts={3} duration={4000} />
       <div className="dimmer" style={{ opacity: dimOpacity }} aria-hidden="true" />
     </div>
   );

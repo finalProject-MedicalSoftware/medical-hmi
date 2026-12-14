@@ -5,6 +5,7 @@ import { loadPrefs } from "../prefs";
 import type { HmiState } from "../states/machine";
 import { STATE_LABELS } from "../states/machine";
 import { Icon } from "../ui/Icon";
+import { placementText } from "../meds/types";
 
 const HOLD_MS = 2000;
 
@@ -57,7 +58,7 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
         <div className="nurseOverlay">
           <motion.div className="nursePanel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
             <header>
-              <div><p className="rsEyebrow">Mode perawat</p><h2>{STATE_LABELS[hmi.state]}{hmi.sequence ? ` · tujuan ${hmi.sequence}` : ""}</h2></div>
+              <div><h2>{STATE_LABELS[hmi.state]}{hmi.sequence ? ` · tujuan ${hmi.sequence}` : ""}</h2><p className="rsMeta">Mode perawat</p></div>
               <div className="nurseTopBtns">
                 {onOpenSettings && <button className="ghost settingsBtn" onClick={() => { setStage("closed"); onOpenSettings(); }}><Icon name="wrench" />Pengaturan</button>}
                 <button className="ghost" onClick={() => setStage("closed")}>Tutup</button>
@@ -65,6 +66,7 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
             </header>
             <section>
               <h3>Isi tray untuk tujuan ini</h3>
+              {hmi.brief?.placement && <p className="nursePlacement"><b>{placementText(hmi.brief.placement)}</b></p>}
               {items.length ? (
                 <ul className="nurseItems">{items.map((it, i) => <li key={i}><b>{it.name}</b><span>{it.quantity} {it.unit}</span><small>{it.instructions}</small></li>)}</ul>
               ) : <p className="muted">Belum ada data obat (robot belum tiba atau BRIEF belum diterima).</p>}
@@ -75,7 +77,7 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
               {hmi.state === "EMERGENCY_STOP" && actions.clearEstop && <button className="estopClear" onClick={act(actions.clearEstop)}>Henti darurat sudah ditangani</button>}
               <button onClick={act(actions.overrideIdentity)} disabled={!hmi.brief?.patient}>Identitas sudah saya cek (lewati scan)</button>
               <button onClick={act(actions.replayAll)} disabled={!hmi.brief}>Ulangi penjelasan dari awal</button>
-              {actions.callDoctor && <button onClick={act(actions.callDoctor)}>Panggil dokter</button>}
+              {actions.callDoctor && <button onClick={act(actions.callDoctor)}>Telepon perawat (web)</button>}
               <button onClick={act(actions.confirmHandedOver)} disabled={hmi.state !== "WAITING_PICKUP"}>Obat sudah saya serahkan (konfirmasi manual)</button>
               <button disabled title="Butuh frame TRAY_OPEN dari dev robotik">Buka tray (menunggu dukungan robot)</button>
               <button disabled title="Butuh frame REDELIVER dari backend/robot">Ulang pengantaran (menunggu dukungan robot)</button>

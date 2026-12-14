@@ -12,9 +12,12 @@ import { RecipeCard } from "./cards/RecipeCard";
 import { SAY } from "./audio/phrases";
 import type { Step } from "./meds/steps";
 import type { TimeOfDay, WorldPhase } from "./world3d/World3D";
-import { AllergyCard, IdentifyPanel, SummaryPanel } from "./present/Panels";
+import { AllergyCard, IdentifyPanel, SummaryPanel, TrayPanel } from "./present/Panels";
+import { placementText } from "./meds/types";
 import { newReport, reportFrame, type HmiReport } from "./present/report";
-import { RobotStatus } from "./status/RobotStatus";
+import { BootScreen, RobotStatus } from "./status/RobotStatus";
+import { useNight } from "./theme";
+import { FLAG_SHOW_MS, MappingScreen } from "./present/MappingScreen";
 import { NurseHotspot } from "./nurse/NurseMode";
 import type { ScanMethod } from "./identity/WristbandScan";
 
@@ -24,6 +27,10 @@ const World3D = lazy(() => import("./world3d/World3D"));
 /** Batas tampilan (robot punya timeout sendiri): pengingat lembut 60 dtk, batas 120 dtk. */
 export const PICKUP_REMINDER_MS = 60_000;
 export const PICKUP_TIMEOUT_MS = 120_000;
+/** Kompartemen kosong ditampilkan sebentar setelah PHASE COLLECTED. */
+export const TAKEN_SHOW_MS = 2600;
+/** Lirikan mata ke gambar tray: mulai setelah panel tampil, lalu kembali ke pasien. */
+const GLANCE_DELAY_MS = 900, GLANCE_MS = 1400, GLANCE_AT = { x: 0.9, y: 0.6 };
 
 export interface StageProps {
   hmi: HmiState;
@@ -35,7 +42,7 @@ export interface StageProps {
   /** Siang/malam kamar 3D: auto = jam tablet. */
   timeOfDay?: TimeOfDay;
   override?: Expression | null;
-  /** Jumlah lambaian dari kamera (naik 1 tiap lambaian). Saat jeda tanya, lambaian = minta panggil dokter. */
+  /** Jumlah lambaian dari kamera (naik 1 tiap lambaian). Saat jeda tanya, lambaian = minta panggil perawat. */
   waves?: number;
   onCallRequest?: () => void;
   /** Panggilan sedang berjalan: presentasi ditahan di langkah sekarang. */
@@ -110,7 +117,7 @@ function Ring({ fraction, label }: { fraction: number; label: string }) {
   );
 }
 
-interface View { panel?: "identify" | "allergy" | "summary"; phase?: WorldPhase; step?: Step; caption: string; sub?: string; expr: Expression; dots?: { n: number; i: number }; ring?: { fraction: number; label: string } }
+interface View { panel?: "identify" | "allergy" | "summary" | "tray"; phase?: WorldPhase; step?: Step; caption: string; sub?: string; expr: Expression; dots?: { n: number; i: number }; ring?: { fraction: number; label: string } }
 
 export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override, onSend, waves = 0, onCallRequest, paused = false, timeOfDay = "auto", onScanWait, onOpenSettings, onLocalFrame, onCue }: StageProps) {
   const presenting = hmi.state === "ARRIVED" || hmi.state === "PRESENTING";
@@ -156,10 +163,10 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
     voice?.speak(mism >= 2 ? SAY.identifyWrong : SAY.identifyRetry);
   };
   const asking = presenting && entry.kind === "ask";
-  const now = useNow(hmi.state === "WAITING_PICKUP" || asking);
+  const now = useNow(hmi.state === "WAITING_PICKUP" || hmi.state === "COLLECTED" || asking);
   const askStart = useRef(0);
   useEffect(() => { if (asking) askStart.current = Date.now(); }, [asking]);
-  // lambaian saat jeda tanya → minta panggil dokter (sekali per jeda)
+  // lambaian saat jeda tanya → minta panggil perawat (sekali per jeda)
   const lastWaves = useRef(waves);
   useEffect(() => {
     if (waves === lastWaves.current) return;
@@ -168,6 +175,20 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waves]);
   const showData = shouldShowPatientData(hmi.state);
+  // Mapping: tiap titik baru (ACK FLAGGED) → wajah senang sebentar + bunyi "cocok".
+  const flagCount = hmi.mapping?.flags.length ?? 0;
+  const [flagFlash, setFlagFlash] = useState(false);
+  const seenFlags = useRef(flagCount);
+  useEffect(() => {
+    if (flagCount <= seenFlags.current) { seenFlags.current = flagCount; return; }
+    seenFlags.current = flagCount;
+    if (hmi.state !== "MAPPING") return;
+    onCue?.("scanOk");
+    setFlagFlash(true);
+    const t = setTimeout(() => setFlagFlash(false), FLAG_SHOW_MS - 800);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flagCount]);
   const r = reduced;
 
   // Suara: satu kalimat per perubahan layar (selaras dengan teks di layar dan data SIMRS).
@@ -179,6 +200,8 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
     return { item: entry.itemIndex, steps, index: entry.stepIndex };
   }, [timeline, entry]);
   const elapsedPickup = hmi.state === "WAITING_PICKUP" ? now - hmi.since : 0;
+  // sesudah konfirmasi ambil: gambar tray dengan kompartemen kosong tampil sebentar sebelum "Terima kasih" saja
+  const takenShown = hmi.state === "COLLECTED" && !!hmi.brief?.placement && now - hmi.since < TAKEN_SHOW_MS;
   const speech = ((): { key: string; text: string; chime?: boolean } | null => {
     switch (hmi.state) {
       case "ARRIVED": case "PRESENTING": return { key: `P${entryIdx}-${jumpN}`, text: entry.say, chime: entry.kind === "greet" };
@@ -206,7 +229,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
       case "PRESENTING": {
         if (entry.kind === "greet") return { phase: "arrive", caption: "Obat Anda sudah tiba", sub: "Mohon perhatikan cara memakainya", expr: "greeting" };
         if (entry.kind === "ask") return {
-          phase: "arrive", caption: "Ada pertanyaan untuk dokter?", sub: "Lambaikan tangan untuk memanggil dokter", expr: "eager",
+          phase: "arrive", caption: "Ada pertanyaan untuk perawat?", sub: "Lambaikan tangan untuk memanggil perawat", expr: "eager",
           ring: { fraction: Math.min(1, (now - askStart.current) / entry.ms), label: "Sisa waktu menjawab" },
         };
         if (entry.kind === "done") return { phase: "done", caption: "Sudah jelas? Terima kasih", sub: "Sebentar lagi robot berputar ke tempat obat.", expr: "happy" };
@@ -220,22 +243,37 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
           expr: "friendly", dots: { n: entry.stepCount, i: entry.stepIndex },
         };
       }
-      case "IN_CALL": return { phase: "call", caption: "Menelepon dokter…", sub: "Mohon tunggu sebentar", expr: "calling" };
+      case "IN_CALL": return { phase: "call", caption: "Menghubungi perawat", sub: "Mohon tunggu sebentar", expr: "calling" };
       case "ROTATING": return { phase: "rotate", caption: "Robot berputar", sub: "Tempat obat ada di belakang. Mohon beri ruang.", expr: "turning" };
       case "WAITING_PICKUP": {
         const elapsed = now - hmi.since;
         return {
           phase: "pickup",
           caption: elapsed >= PICKUP_REMINDER_MS ? "Mohon ambil obat Anda" : "Silakan ambil obat Anda",
-          sub: "Obat ada di tempat obat, di belakang robot",
+          sub: hmi.brief?.placement ? `Ambil di ${placementText(hmi.brief.placement)}, di belakang robot` : "Obat ada di tempat obat, di belakang robot",
+          panel: hmi.brief?.placement ? "tray" : undefined,
           expr: "waiting", ring: { fraction: elapsed / PICKUP_TIMEOUT_MS, label: "Sisa waktu mengambil obat" },
         };
       }
-      case "COLLECTED": return { phase: "thanks", caption: "Terima kasih", sub: "Cepat sembuh", expr: "happy" };
+      case "COLLECTED": return { phase: "thanks", caption: "Terima kasih", sub: "Cepat sembuh", expr: "happy", panel: takenShown ? "tray" : undefined };
       case "NOT_COLLECTED": return { phase: "notCollected", caption: "Obat tidak diambil", sub: "Perawat akan datang membantu Anda", expr: "sad" };
+      case "MAPPING": return { caption: "", expr: flagFlash ? "happy" : "focused" };
       default: return { caption: "", expr: expressionFor(hmi.state) };
     }
   })();
+
+  // Lirikan: saat gambar tray muncul, mata melirik ke gambar (kanan bawah) sebentar lalu kembali ke pasien.
+  const trayUp = view.panel === "tray" && hmi.state === "WAITING_PICKUP";
+  const [glance, setGlance] = useState(false);
+  useEffect(() => {
+    if (!trayUp || reduced) { setGlance(false); return; }
+    const a = setTimeout(() => setGlance(true), GLANCE_DELAY_MS);
+    const b = setTimeout(() => setGlance(false), GLANCE_DELAY_MS + GLANCE_MS);
+    return () => { clearTimeout(a); clearTimeout(b); };
+  }, [trayUp, reduced]);
+  const night = useNight(timeOfDay);
+  // Bersiap & Memetakan: "layar warna" penuh; wajah di atas (Lentera langsung di atas warna, mode lain dibingkai)
+  const field = hmi.state === "BOOTING" ? "boot" : hmi.state === "MAPPING" ? "map" : undefined;
 
   const sceneKey = hmi.state === "ARRIVED" || hmi.state === "PRESENTING" ? (recipe ? `item${recipe.item}` : `p${entryIdx}`) : hmi.state;
   const expression = override ?? view.expr;
@@ -244,7 +282,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
   // B2 "portal": wajah penuh layar → mata membuka portal (lingkaran membesar dari titik mata) ke adegan layar penuh,
   // wajah menyusut jadi gelembung di pojok; saat adegan selesai portal menutup kembali ke gelembung.
   return (
-    <div className="stage-root cinema">
+    <div className="stage-root cinema" data-field={field} data-tone={night ? "malam" : "pagi"}>
       <AnimatePresence>
         {hasPanel && (
           <motion.div key="portal" className="portal" aria-live="polite"
@@ -261,6 +299,8 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
             {showData && view.panel === "identify" && hmi.brief?.patient && <IdentifyPanel mrnHash={hmi.brief.patient.mrnHash} initials={hmi.brief.patient.initials} status={idStatus} onResult={onScan} />}
             {showData && view.panel === "allergy" && entry.kind === "allergy" && <AllergyCard allergies={entry.allergies} />}
             {showData && view.panel === "summary" && hmi.brief && <SummaryPanel brief={hmi.brief} onQrShown={() => { if (report.current) report.current.scheduleQrShown = true; }} />}
+            {/* letak kompartemen bukan data identitas: boleh tampil juga sesaat setelah COLLECTED */}
+            {(showData || takenShown) && view.panel === "tray" && hmi.brief?.placement && <TrayPanel placement={hmi.brief.placement} taken={hmi.state === "COLLECTED"} />}
             {view.ring && <Ring fraction={view.ring.fraction} label={view.ring.label} />}
             <div className="lower3rd">
               <AnimatePresence mode="wait" initial={false}>
@@ -282,11 +322,14 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
           </motion.div>
         )}
       </AnimatePresence>
-      <motion.div layout className={`faceBox${hasPanel ? " bubble" : ""}`}
+      <motion.div layout className={`faceBox${hasPanel ? " bubble" : field ? ` field${mode === "lentera" ? "" : " framed"}` : ""}`}
         transition={{ layout: r ? { duration: 0 } : { ...SPRING.portal, delay: hasPanel ? DELAY.faceShrink : DELAY.faceGrow } }}>
-        <Face mode={mode} expression={expression} gaze={gaze} reducedMotion={reduced} blinkEverySec={blinkEverySec} speaking={voice?.speaking} onCue={onCue} />
+        <Face mode={mode} expression={expression} gaze={glance ? GLANCE_AT : gaze} reducedMotion={reduced} blinkEverySec={blinkEverySec} speaking={voice?.speaking} onCue={onCue}
+          night={night} plain={!!field && mode === "lentera"} />
       </motion.div>
+      {field === "boot" && <BootScreen init={hmi.init} reduced={r} />}
       <RobotStatus hmi={hmi} reduced={r} />
+      {hmi.state === "MAPPING" && <MappingScreen mapping={hmi.mapping} reduced={r} />}
       {hmi.state === "EMERGENCY_STOP" && (
         // henti darurat: tanpa animasi, menutup semua (kontrak hmi.md §10.4)
         <div className="estop" role="alert" aria-live="assertive">

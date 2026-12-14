@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "../ui/Icon";
+import { EMPTY } from "../ui/empty";
 import { endpoint, TRANSPORT_LABEL, validate, type LinkConfig, type Transport } from "../link/config";
 import type { LinkInfo } from "../link/robotLink";
 import { LinkFigure, toneOf, type Tone } from "./LinkFigure";
 import { Btn, CodeInput, ConfirmBtn, Field, Note, Panel, useCountdown } from "./controls";
 import type { SettingsCtx } from "./context";
 import { PairLock } from "./PairLock";
+import { notify } from "../ui/notify";
 
-const host = (url: string) => { try { return new URL(url.replace(/^ws/, "http")).host; } catch { return url || "—"; } };
+const host = (url: string) => { try { return new URL(url.replace(/^ws/, "http")).host; } catch { return url || EMPTY; } };
 
 const PAIR_ERRORS: Record<string, string> = {
   PAIR_INVALID: "Kode salah atau sudah kedaluwarsa. Minta kode baru ke admin.",
@@ -105,7 +107,9 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
     hmi.setCfg(draft);
     if (andConnect) hmi.connect(draft);
     else if (draft.transport === "sim") hmi.disconnect();
+    notify.success("Pengaturan koneksi disimpan", draft.transport === "sim" ? "Tablet berjalan tanpa robot." : andConnect ? `Menyambung lewat ${TRANSPORT_LABEL[draft.transport]}.` : undefined);
   };
+  const paired_ = () => notify.success("Tablet terpasang", "Token perangkat tersimpan. Tablet masuk sendiri setiap menyala.");
   const doPair = async (c = code) => {
     if (c.length !== 6) return;
     setPairing(true); setPairErr(null);
@@ -113,7 +117,7 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
     if (dirty) hmi.setCfg(draft);
     const r = await hmi.pair(c, base);
     setPairing(false);
-    if (r.ok) setCode(""); else setPairErr(PAIR_ERRORS[r.error ?? ""] ?? `Pairing gagal (${r.error}).`);
+    if (r.ok) { setCode(""); paired_(); } else setPairErr(PAIR_ERRORS[r.error ?? ""] ?? `Pairing gagal (${r.error}).`);
   };
   const onQr = (raw: string) => {
     setScan(false);
@@ -123,14 +127,14 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
       const next: LinkConfig = { ...draft, transport: "gateway", gatewayUrl: q.ws ?? draft.gatewayUrl, uiId: q.ui_id ?? draft.uiId };
       setDraft(next); hmi.setCfg(next); setCode(q.code);
       setPairing(true); setPairErr(null);
-      void hmi.pair(q.code, next).then((r) => { setPairing(false); if (r.ok) setCode(""); else setPairErr(PAIR_ERRORS[r.error ?? ""] ?? `Pairing gagal (${r.error}).`); });
+      void hmi.pair(q.code, next).then((r) => { setPairing(false); if (r.ok) { setCode(""); paired_(); } else setPairErr(PAIR_ERRORS[r.error ?? ""] ?? `Pairing gagal (${r.error}).`); });
     } catch { setPairErr("QR tidak dikenali. Pakai QR dari `npm run pair -- <ui_id> --ws=…` atau ketik kode."); }
   };
 
   const figInfo = useMemo(() => ({
-    tablet: `Tablet ${cfg.uiId || "—"} · instance ${hmi.instanceId ? hmi.instanceId.slice(0, 8) : "…"} · token ${paired ? "tersimpan" : "belum ada"}`,
+    tablet: `Tablet ${cfg.uiId || EMPTY} · instance ${hmi.instanceId ? hmi.instanceId.slice(0, 8) : "…"} · token ${paired ? "tersimpan" : "belum ada"}`,
     gateway: viaGw ? `Gateway medical-ws · ${host(cfg.gatewayUrl)} · ${info.status === "session" ? `sesi ${info.auth ?? "aktif"}` : text.title.toLowerCase()}` : "Gateway dilewati pada jalur ini",
-    robot: `Robot ${cfg.robotId || "—"} · ${ctx.hmi.hmi.battery !== null ? `baterai ${ctx.hmi.hmi.battery}%` : "baterai belum dilaporkan"}`,
+    robot: `Robot ${cfg.robotId || EMPTY} · ${ctx.hmi.hmi.battery !== null ? `baterai ${ctx.hmi.hmi.battery}%` : "baterai belum dilaporkan"}`,
     link: `${TRANSPORT_LABEL[cfg.transport]} · ${endpoint(cfg) || "alamat belum diisi"}`,
   }), [cfg, hmi.instanceId, paired, viaGw, info, text.title, ctx.hmi.hmi.battery]);
 
@@ -202,8 +206,8 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
               <div><h3>{action.title}</h3><p>{action.body}</p></div>
             </div>
             <div className="nvFacts">
-              <div className="nvFact"><span>Robot</span><b>{cfg.robotId || "—"}</b></div>
-              <div className="nvFact"><span>UI</span><b>{cfg.uiId || "—"}</b></div>
+              <div className="nvFact"><span>Robot</span><b>{cfg.robotId || EMPTY}</b></div>
+              <div className="nvFact"><span>UI</span><b>{cfg.uiId || EMPTY}</b></div>
               <div className="nvFact"><span>{viaGw ? "Token perangkat" : "Jalur"}</span><b>{viaGw ? (paired ? "Tersimpan" : "Belum ada") : cfg.transport.toUpperCase()}</b></div>
             </div>
 
@@ -254,7 +258,7 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
                 <dt>Status</dt><dd>{info.status === "session" ? "Sesi aktif" : text.title}</dd>
               </dl>
               <div className="nvActions" style={{ marginTop: 14 }}>
-                <ConfirmBtn icon="trash" confirm="Ketuk lagi: lupakan perangkat" onConfirm={() => void hmi.unpair()}>Lupakan perangkat</ConfirmBtn>
+                <ConfirmBtn icon="trash" confirm="Ketuk lagi: lupakan perangkat" onConfirm={() => void hmi.unpair().then(() => notify.info("Perangkat dilupakan", "Pasangkan ulang dengan kode 6 digit untuk menyambung lagi."))}>Lupakan perangkat</ConfirmBtn>
               </div>
             </Panel>
           )}
