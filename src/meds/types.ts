@@ -34,6 +34,8 @@ export interface BriefPlacement { tray: number; compartment: number }
 
 export interface Brief {
   sequence: number;
+  /** Nomor goal putar 180° milik bed ini; tidak ada = robot tidak berputar. */
+  rotateSequence?: number;
   items: BriefItem[];
   placement?: BriefPlacement;
   /** Opsional (BRIEF lama tidak punya): tanpa ini langkah scan gelang dilewati. */
@@ -96,7 +98,7 @@ export function parseBrief(data: unknown): Brief | null {
   const patient = parsePatient(d.patient);
   const scheduleUrl = typeof d.scheduleUrl === "string" && /^https?:\/\//.test(d.scheduleUrl) ? d.scheduleUrl : undefined;
   const placement = parsePlacement(d.placement);
-  return { sequence: isNum(d.sequence) ? d.sequence : 1, items, ...(patient ? { patient } : {}), ...(scheduleUrl ? { scheduleUrl } : {}), ...(placement ? { placement } : {}) };
+  return { sequence: isNum(d.sequence) ? d.sequence : 1, ...(isNum(d.rotateSequence) ? { rotateSequence: d.rotateSequence } : {}), items,...(patient ? { patient } : {}), ...(scheduleUrl ? { scheduleUrl } : {}), ...(placement ? { placement } : {}) };
 }
 
 export const TRAY_COUNT = 2;

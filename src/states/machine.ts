@@ -191,7 +191,10 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
       }
       break;
     case "GOAL_COMPLETE":
-      if (typeof d.sequence === "number" && d.sequence >= 1) next = to(next, "ARRIVED", now, { sequence: d.sequence, lastTaskAt: now });
+      // goal kedua di bed yang sama = robot selesai berputar, bukan tiba lagi
+      if (typeof d.sequence === "number" && d.sequence === next.brief?.rotateSequence) {
+        if (next.state === "ROTATING") next = to(next, "WAITING_PICKUP", now, { lastTaskAt: now });
+      } else if (typeof d.sequence === "number" && d.sequence >= 1) next = to(next, "ARRIVED", now, { sequence: d.sequence, lastTaskAt: now });
       break;
     case "PHASE":
       if (typeof d.phase === "string" && PHASES.has(d.phase as RobotState)) {
@@ -229,7 +232,8 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
       const checking = next.state === "BOOTING" && next.init?.status === "INITIALIZING" && !initStale(next.init, now);
       if (mode === "MAPPING") next = { ...next, mapping: next.mapping?.active ? next.mapping : freshMapping(now) };
       else if (mode === "NAVIGATION" && next.mapping?.active) next = { ...next, mapping: { ...next.mapping, active: false } };
-      if (!BUSY.has(next.state) && !checking) next = to(next, mode === "MAPPING" ? "MAPPING" : "IDLE", now, { error: null });
+      // READY berkala tidak boleh memotong layar "Terima kasih" (robot pulang setelah layar itu selesai)
+      if (!BUSY.has(next.state) && next.state !== "COLLECTED" && !checking) next = to(next,mode === "MAPPING" ? "MAPPING" : "IDLE", now, { error: null });
       break;
     }
     default:

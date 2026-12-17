@@ -55,7 +55,8 @@ export function useCall({ send, inject, subscribe, settings, note }: Deps) {
 
   /** Siapkan sesi suara untuk panggilan ini (mikrofon saja). */
   const open = useCallback(async (callId: string) => {
-    teardown();
+    // hanya sesi lama; perawat tiruan untuk panggilan ini sudah dibuat simulateIncoming dan tidak boleh ikut ditutup
+    session.current?.close(); session.current = null;
     setError(null);
     const s = new CallSession({
       send: (c, d) => signalOut(c, d),

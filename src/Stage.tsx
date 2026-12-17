@@ -27,6 +27,10 @@ const World3D = lazy(() => import("./world3d/World3D"));
 /** Batas tampilan (robot punya timeout sendiri): pengingat lembut 60 dtk, batas 120 dtk. */
 export const PICKUP_REMINDER_MS = 60_000;
 export const PICKUP_TIMEOUT_MS = 120_000;
+/** Tunggu PHASE dari robot setelah PRESENT_DONE; lebih lama dari ini = robot tidak berputar. */
+const NO_ROTATE_WAIT_MS = 4_000;
+/** Lama layar "Terima kasih" sebelum kembali diam. */
+const COLLECTED_HOLD_MS = 6_000;
 /** Kompartemen kosong ditampilkan sebentar setelah PHASE COLLECTED. */
 export const TAKEN_SHOW_MS = 2600;
 /** Lirikan mata ke gambar tray: mulai setelah panel tampil, lalu kembali ke pasien. */
@@ -132,7 +136,48 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
     setIdStatus(hmi.brief?.patient ? "waiting" : "ok");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presenting, hmi.brief]);
+  // Robot tanpa kode putar tidak pernah mengirim PHASE setelah PRESENT_DONE: lanjut sendiri ke layar ambil obat.
+  const local = useRef(onLocalFrame);
+  local.current = onLocalFrame;
+  const [presentDone, setPresentDone] = useState(false);
+  useEffect(() => {
+    if (!presenting) { setPresentDone(false); return; }
+    if (!presentDone) return;
+    const t = setTimeout(() => local.current?.({ code: "PHASE", data: { sequence: hmi.sequence ?? 1, phase: "WAITING_PICKUP" } }), NO_ROTATE_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [presenting, presentDone, hmi.sequence]);
+  // Robot baru disuruh pulang SETELAH layar "Terima kasih" selesai dan wajah kembali.
+  const send = useRef(onSend);
+  send.current = onSend;
+  const homeTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    if (!["EMERGENCY_STOP", "ERROR", "STUCK"].includes(hmi.state)) return;
+    clearTimeout(homeTimer.current);
+    homeTimer.current = undefined;
+  }, [hmi.state]);
+  const handOver = () => {
+    if (homeTimer.current) return;
+    const rotate = hmi.brief?.rotateSequence;
+    const sequence = rotate ?? hmi.sequence ?? 1;
+    onLocalFrame?.({ code: "PHASE", data: { sequence: hmi.sequence ?? 1, phase: "COLLECTED" } });
+    homeTimer.current = setTimeout(() => {
+      homeTimer.current = undefined;
+      send.current("PICKUP_CONFIRM", { sequence });
+    }, COLLECTED_HOLD_MS + 500);
+  };
+  // Sesudah "Terima kasih", kembali ke wajah biasa walau robot tidak mengirim status.
+  useEffect(() => {
+    if (hmi.state !== "COLLECTED") return;
+    const t = setTimeout(() => local.current?.({ code: "PHASE", data: { phase: "IDLE" } }), COLLECTED_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [hmi.state]);
   const finish = () => {
+    const rotate = hmi.brief?.rotateSequence;
+    if (rotate) {
+      // goal pertama selesai dijelaskan -> lepas robot ke goal putar; layar ambil obat menunggu GOAL_COMPLETE-nya
+      onSend("PICKUP_CONFIRM", { sequence: rotate - 1, method: "ROTATE_ADVANCE" });
+      onLocalFrame?.({ code: "PHASE", data: { sequence: hmi.sequence ?? 1, phase: "ROTATING" } });
+    } else setPresentDone(true);
     onSend("PRESENT_DONE", { sequence: hmi.sequence ?? 1 });
     if (report.current) onSend("HMI_REPORT", reportFrame({ ...report.current, presentDoneAt: new Date().toISOString() }));
   };
@@ -349,7 +394,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
         overrideIdentity: () => { setIdStatus("ok"); if (report.current) report.current.identity = { ...report.current.identity, verified: true, method: "nurse_override" }; },
         replayAll: () => goTo(0),
         callDoctor: onCallRequest ? () => { if (report.current) report.current.doctorCalled = true; onCallRequest(); } : undefined,
-        confirmHandedOver: () => onSend("PICKUP_CONFIRM", { sequence: hmi.sequence ?? 1 }),
+        confirmHandedOver: handOver,
       }} />
     </div>
   );

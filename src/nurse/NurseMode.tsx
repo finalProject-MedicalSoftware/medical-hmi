@@ -78,7 +78,7 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
               <button onClick={act(actions.overrideIdentity)} disabled={!hmi.brief?.patient}>Identitas sudah saya cek (lewati scan)</button>
               <button onClick={act(actions.replayAll)} disabled={!hmi.brief}>Ulangi penjelasan dari awal</button>
               {actions.callDoctor && <button onClick={act(actions.callDoctor)}>Telepon perawat (web)</button>}
-              <button onClick={act(actions.confirmHandedOver)} disabled={hmi.state !== "WAITING_PICKUP"}>Obat sudah saya serahkan (konfirmasi manual)</button>
+              <button onClick={act(actions.confirmHandedOver)} disabled={!(hmi.brief?.rotateSequence ? ["WAITING_PICKUP"] : ["ARRIVED", "PRESENTING", "ROTATING", "WAITING_PICKUP"]).includes(hmi.state)}>Obat sudah saya serahkan (konfirmasi manual)</button>
               <button disabled title="Butuh frame TRAY_OPEN dari dev robotik">Buka tray (menunggu dukungan robot)</button>
               <button disabled title="Butuh frame REDELIVER dari backend/robot">Ulang pengantaran (menunggu dukungan robot)</button>
             </section>

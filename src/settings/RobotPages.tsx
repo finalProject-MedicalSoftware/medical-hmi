@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { EMPTY } from "../ui/empty";
 import { LOW_BATTERY_PCT, STATE_LABELS } from "../states/machine";
@@ -7,6 +7,8 @@ import { isNative } from "../native";
 import { TRANSPORT_LABEL } from "../link/config";
 import { Note, Panel } from "./controls";
 import type { SettingsCtx } from "./context";
+
+const TrayModel = lazy(() => import("../world3d/TrayModel"));
 
 /**
  * Halaman Robot, Peta, Tray, Tentang — padanan Basic/Map/Tray/About di pengaturan tifa-app & nevo-app.
@@ -189,6 +191,11 @@ export function TrayPage({ ctx }: P) {
                 </div>
               ))}
             </div>
+          </Panel>
+          <Panel icon="list" title="Model 3D tray" desc="Kompartemen pasien berwarna hijau.">
+            <Suspense fallback={<div className="nvEmpty">Memuat model…</div>}>
+              <TrayModel placement={placement} />
+            </Suspense>
           </Panel>
         </div>
         <div className="nvCol">
