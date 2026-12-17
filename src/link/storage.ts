@@ -13,15 +13,18 @@ const KEY_TOKEN = "nevo-hmi-device-token";
 const KEY_INSTANCE = "nevo-hmi-instance-id";
 export const KEY_CONFIG = "nevo-hmi-link";
 
-async function prefs() { return (await import("@capacitor/preferences")).Preferences; }
+// Jangan mengembalikan proxy plugin langsung dari fungsi async: JS memanggil `.then` pada proxy itu,
+// Capacitor menganggapnya panggilan native ("Preferences.then() is not implemented on android"),
+// dan promise tidak pernah selesai, sehingga identitas tablet tak pernah siap. Bungkus dalam objek.
+async function prefs() { const m = await import("@capacitor/preferences"); return { p: m.Preferences }; }
 
 async function get(key: string, secret: boolean): Promise<string | null> {
-  if (isNative()) { try { return (await (await prefs()).get({ key })).value; } catch { return null; } }
+  if (isNative()) { try { return (await (await prefs()).p.get({ key })).value; } catch { return null; } }
   try { return (secret ? sessionStorage : localStorage).getItem(key); } catch { return null; }
 }
 async function set(key: string, value: string | null, secret: boolean): Promise<void> {
   if (isNative()) {
-    try { const p = await prefs(); if (value === null) await p.remove({ key }); else await p.set({ key, value }); } catch { /* abaikan */ }
+    try { const { p } = await prefs(); if (value === null) await p.remove({ key }); else await p.set({ key, value }); } catch { /* abaikan */ }
     return;
   }
   try { const s = secret ? sessionStorage : localStorage; if (value === null) s.removeItem(key); else s.setItem(key, value); } catch { /* abaikan */ }

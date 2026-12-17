@@ -393,6 +393,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
         },
         overrideIdentity: () => { setIdStatus("ok"); if (report.current) report.current.identity = { ...report.current.identity, verified: true, method: "nurse_override" }; },
         replayAll: () => goTo(0),
+        skipToSummary: () => { const i = timeline.findIndex((e) => e.kind === "summary"); if (i >= 0) goTo(i); },
         callDoctor: onCallRequest ? () => { if (report.current) report.current.doctorCalled = true; onCallRequest(); } : undefined,
         confirmHandedOver: handOver,
       }} />

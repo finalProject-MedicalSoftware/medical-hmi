@@ -22,6 +22,8 @@ export interface NurseActions {
   emergencyStop?: () => void;
   overrideIdentity: () => void;
   replayAll: () => void;
+  /** lompat ke layar ringkasan jadwal + QR informasi (untuk mempercepat uji) */
+  skipToSummary: () => void;
   callDoctor?: () => void;
   confirmHandedOver: () => void;
 }
@@ -79,8 +81,7 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
               <button onClick={act(actions.replayAll)} disabled={!hmi.brief}>Ulangi penjelasan dari awal</button>
               {actions.callDoctor && <button onClick={act(actions.callDoctor)}>Telepon perawat (web)</button>}
               <button onClick={act(actions.confirmHandedOver)} disabled={!(hmi.brief?.rotateSequence ? ["WAITING_PICKUP"] : ["ARRIVED", "PRESENTING", "ROTATING", "WAITING_PICKUP"]).includes(hmi.state)}>Obat sudah saya serahkan (konfirmasi manual)</button>
-              <button disabled title="Butuh frame TRAY_OPEN dari dev robotik">Buka tray (menunggu dukungan robot)</button>
-              <button disabled title="Butuh frame REDELIVER dari backend/robot">Ulang pengantaran (menunggu dukungan robot)</button>
+              <button onClick={act(actions.skipToSummary)} disabled={!hmi.brief || !["ARRIVED", "PRESENTING"].includes(hmi.state)}>Lewati penjelasan (langsung ke QR informasi)</button>
             </section>
           </motion.div>
         </div>

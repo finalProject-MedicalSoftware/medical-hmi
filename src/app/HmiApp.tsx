@@ -101,6 +101,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPickup, push]);
 
+  const resendRef = useRef(new Map<string, ReturnType<typeof setInterval>>());
   const sfxRef = useRef((_c: Cue | null) => {});
   const onSend = useCallback((code: string, data: Record<string, unknown> = {}) => {
     sfxRef.current(commandCue(code));
@@ -110,6 +111,18 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     // Henti darurat SELALU dikirim ke robot.
     const real = demoRef.current && code !== "EMERGENCY_STOP" ? false : send(code, data);
     if (!real) simulateRobot(code);
+    // Link putus saat konfirmasi diambil: layar tablet sudah lanjut tapi robot masih menunggu. Kirim ulang sampai tersambung (maks 3 menit).
+    if (!real && code === "PICKUP_CONFIRM" && !demoRef.current) {
+      const key = `${code}:${String(data.sequence)}`;
+      if (!resendRef.current.has(key)) {
+        let tries = 0;
+        const iv = setInterval(() => {
+          tries += 1;
+          if (send(code, data) || tries >= 90) { clearInterval(iv); resendRef.current.delete(key); }
+        }, 2000);
+        resendRef.current.set(key, iv);
+      }
+    }
   }, [send, simulateRobot]);
 
   const stopDemo = () => { timers.current.forEach(clearTimeout); timers.current = []; setDemo(false); };

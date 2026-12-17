@@ -52,6 +52,11 @@ export interface HmiState {
 const targetMode = (init: InitInfo | null, mode: NonNullable<InitInfo["mode"]>): InitInfo =>
   init ? { ...init, mode } : { status: "READY", stage: "READY", message: "", mode, elapsedSec: null, timeoutSec: null, checks: [], at: 0 };
 
+const MAP_LOADING = "Robot memuat peta";
+/** Persiapan sementara sejak ACK mulai/henti mapping, sebelum INIT pertama robot tiba. */
+const restartInit = (mode: NonNullable<InitInfo["mode"]>, now: number): InitInfo =>
+  ({ status: "INITIALIZING", stage: "BOOT", message: "Robot memulai ulang", mode, elapsedSec: null, timeoutSec: null, checks: [], at: now });
+
 const normMode = (v: unknown): InitInfo["mode"] => {
   const m = typeof v === "string" ? v.toUpperCase() : "";
   return m.startsWith("MAP") ? "MAPPING" : m.startsWith("NAV") ? "NAVIGATION" : null;
@@ -158,9 +163,21 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
       else if (d.command_id === "MAPPING_START" && d.status === "STARTED") {
         // robot me-restart stack ke mapping (INIT berikutnya → BOOTING), kecuali sudah mapping.
         // INIT restart tidak membawa `mode` → catat mode TUJUAN di sini agar layar persiapan tidak memakai mode lama.
-        next = { ...next, mapping: next.mapping?.active ? next.mapping : freshMapping(now), init: targetMode(next.init, "MAPPING") };
+        const restarts = !next.mapping?.active;
+        next = { ...next, mapping: next.mapping?.active ? next.mapping : freshMapping(now), init: restarts ? restartInit("MAPPING", now) : targetMode(next.init, "MAPPING") };
+        // Layar persiapan langsung muncul; INIT asli baru datang setelah robot menyambung lagi (bisa belasan detik).
+        if (restarts && !BUSY.has(next.state)) next = to(next, "BOOTING", now);
       } else if (d.command_id === "MAPPING_STOP" && d.status === "STOPPED") {
-        next = { ...next, mapping: next.mapping ? { ...next.mapping, active: false } : null, init: targetMode(next.init, "NAVIGATION") };
+        next = { ...next, mapping: next.mapping ? { ...next.mapping, active: false } : null, init: restartInit("NAVIGATION", now) };
+        if (!BUSY.has(next.state)) next = to(next, "BOOTING", now);
+      } else if (d.command_id === "MAP_SELECTED" && d.status === "LOADING") {
+        // robot memuat peta baru dan me-restart navigasi (±30 dtk): tampilkan persiapan sampai SUCCESS
+        if (!BUSY.has(next.state)) {
+          next = { ...next, init: { ...restartInit("NAVIGATION", now), message: MAP_LOADING } };
+          next = to(next, "BOOTING", now);
+        }
+      } else if (d.command_id === "MAP_SELECTED" && d.status !== "LOADING" && next.state === "BOOTING" && next.init?.message === MAP_LOADING) {
+        next = to(next, next.mapping?.active ? "MAPPING" : "IDLE", now, { error: null });
       } else if (d.command_id === "MAPPING_FLAG" && d.status === "FLAGGED") {
         const m = next.mapping ?? freshMapping(now);
         const label = typeof d.goal_name === "string" && d.goal_name ? d.goal_name : typeof d.label === "string" && d.label ? d.label : null;
