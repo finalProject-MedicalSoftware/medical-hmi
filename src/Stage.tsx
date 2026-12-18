@@ -5,7 +5,7 @@ import { CAPTION_WORD, CAPTION_WORDS, DELAY, DUR, EASE, SCENE_VARIANTS, SPRING }
 import { Face, type FaceMode } from "./face/Face";
 import type { Cue } from "./audio/sfx";
 import type { Expression } from "./face/expressions";
-import { ESTOP_CLEAR, expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
+import { currentDestination, ESTOP_CLEAR, expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
 import { buildTimeline, type Entry } from "./meds/timeline";
 import { MotionCard } from "./cards/MotionCard";
 import { RecipeCard } from "./cards/RecipeCard";
@@ -16,6 +16,7 @@ import { AllergyCard, IdentifyPanel, SummaryPanel, TrayPanel } from "./present/P
 import { placementText } from "./meds/types";
 import { newReport, reportFrame, type HmiReport } from "./present/report";
 import { BootScreen, RobotStatus } from "./status/RobotStatus";
+import { RouteCard } from "./status/RouteCard";
 import { useNight } from "./theme";
 import { FLAG_SHOW_MS, MappingScreen } from "./present/MappingScreen";
 import { NurseHotspot } from "./nurse/NurseMode";
@@ -374,6 +375,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
       </motion.div>
       {field === "boot" && <BootScreen init={hmi.init} reduced={r} />}
       <RobotStatus hmi={hmi} reduced={r} />
+      <RouteCard dest={currentDestination(hmi)} reduced={r} />
       {hmi.state === "MAPPING" && <MappingScreen mapping={hmi.mapping} reduced={r} />}
       {hmi.state === "EMERGENCY_STOP" && (
         // henti darurat: tanpa animasi, menutup semua (kontrak hmi.md §10.4)

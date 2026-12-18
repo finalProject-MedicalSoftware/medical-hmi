@@ -46,6 +46,35 @@ export interface HmiState {
   init: InitInfo | null; // kesiapan sistem robot (layar persiapan)
   error: string | null; // pesan galat terakhir dari robot
   mapping: MappingInfo | null; // sesi pemetaan (layar MAPPING)
+  route: RouteStop[] | null; // daftar ruangan tujuan misi ini (frame ROUTE dari backend); hanya kode ruangan, bukan data pasien
+}
+
+/** Satu tujuan dalam manifest: `sequence` sama dengan nomor GOAL_COMPLETE saat robot tiba. */
+export interface RouteStop { sequence: number; room: string }
+
+const MAX_ROUTE_STOPS = 24;
+const MAX_ROOM_LEN = 40;
+
+/** Frame ROUTE tidak tepercaya: buang entri tak valid, bersihkan karakter kontrol, batasi jumlah dan panjang. */
+export function parseRoute(d: Record<string, unknown>): RouteStop[] | null {
+  if (!Array.isArray(d.stops)) return null;
+  const stops: RouteStop[] = [];
+  for (const raw of d.stops.slice(0, MAX_ROUTE_STOPS)) {
+    if (!raw || typeof raw !== "object") continue;
+    const { sequence, room } = raw as Record<string, unknown>;
+    if (typeof sequence !== "number" || !Number.isInteger(sequence) || sequence < 1 || typeof room !== "string") continue;
+    // eslint-disable-next-line no-control-regex
+    const clean = room.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, MAX_ROOM_LEN);
+    if (clean) stops.push({ sequence, room: clean });
+  }
+  return stops.length ? stops.sort((a, b) => a.sequence - b.sequence) : null;
+}
+
+/** Tujuan yang sedang ditempuh: tujuan pertama yang urutannya melewati tujuan terakhir yang sudah tiba. Hanya saat berjalan. */
+export function currentDestination(h: HmiState): { room: string; index: number; total: number } | null {
+  if (h.state !== "MOVING" || !h.route) return null;
+  const idx = h.route.findIndex((s) => s.sequence > (h.sequence ?? 0));
+  return idx < 0 ? null : { room: h.route[idx].room, index: idx + 1, total: h.route.length };
 }
 
 /** Mode tujuan setelah ACK MAPPING_START/STOP; INIT berikutnya (tanpa mode) mewarisinya. */
@@ -110,8 +139,11 @@ const PHASES = new Set<RobotState>(["IDLE", "ARRIVED", "PRESENTING", "IN_CALL", 
 const BUSY = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "ARRIVED", "PRESENTING", "IN_CALL", "ROTATING", "WAITING_PICKUP", "STUCK"]);
 
 export function initial(now: number): HmiState {
-  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null, init: null, error: null, mapping: null };
+  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null, init: null, error: null, mapping: null, route: null };
 }
+
+/** Rute dibuang saat robot kembali diam/tidur/mulai ulang: tidak boleh bocor ke misi berikutnya. */
+const DROPS_ROUTE = new Set<RobotState>(["IDLE", "SLEEPING", "BOOTING", "MAPPING", "EMERGENCY_STOP"]);
 
 /** Data obat tidak boleh tersisa di layar saat robot berjalan/diam: dibuang ketika masuk state ini. */
 const DROPS_BRIEF = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "IDLE", "SLEEPING", "LOW_BATTERY", "BOOTING", "EMERGENCY_STOP", "MAPPING"]);
@@ -131,7 +163,7 @@ const ESTOP_EXIT = new Set([ESTOP_CLEAR, "ESTOP_RESET"]);
 
 function to(s: HmiState, state: RobotState, now: number, patch: Partial<HmiState> = {}): HmiState {
   const changed = state !== s.state;
-  return { ...s, ...patch, state, since: changed ? now : s.since, ...(changed && DROPS_BRIEF.has(state) ? { brief: null } : {}) };
+  return { ...s, ...patch, state, since: changed ? now : s.since, ...(changed && DROPS_BRIEF.has(state) ? { brief: null } : {}), ...(changed && DROPS_ROUTE.has(state) ? { route: null } : {}) };
 }
 
 export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
@@ -159,7 +191,7 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
 
   switch (code) {
     case "ACK":
-      if (d.command_id === "OP" && d.status === "ENQUEUED") next = to(next, "TASK_RECEIVED", now, { lastTaskAt: now, sequence: null });
+      if (d.command_id === "OP" && d.status === "ENQUEUED") next = to(next, "TASK_RECEIVED", now, { lastTaskAt: now, sequence: null, route: null });
       else if (d.command_id === "MAPPING_START" && d.status === "STARTED") {
         // robot me-restart stack ke mapping (INIT berikutnya → BOOTING), kecuali sudah mapping.
         // INIT restart tidak membawa `mode` → catat mode TUJUAN di sini agar layar persiapan tidak memakai mode lama.
@@ -220,6 +252,12 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
         });
       }
       break;
+    case "ROUTE": {
+      // backend → gateway → tablet hasil pairing: ruangan tujuan tiap urutan (ditampilkan saat MOVING)
+      const route = parseRoute(d);
+      if (route) next = { ...next, route };
+      break;
+    }
     case "BRIEF": {
       const brief = parseBrief(d);
       if (brief) next = { ...next, brief, sequence: brief.sequence };

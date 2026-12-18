@@ -151,6 +151,25 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 /* 3 langkah: selesai (centang), sekarang (titik berdenyut), berikutnya (redup) */
 .rsTech { margin: 12px 0 0; font-family: ui-monospace, monospace; font-size: 13px; color: #64748B; }
 
+/* Kartu "Berjalan menuju ruangan …" (layar koridor, state MOVING): pil gelap di bawah wajah, kode ruangan besar */
+.routeCard {
+  position: absolute; left: 0; right: 0; margin-inline: auto; bottom: 5cqmin; z-index: 6; width: max-content; max-width: 88%;
+  display: flex; align-items: center; gap: 2.6cqmin; padding: 2.2cqmin 4.4cqmin 2.2cqmin 2.2cqmin; border-radius: 99cqmin; overflow: hidden;
+  background: rgb(17 24 33 / .88); border: 1px solid rgb(255 255 255 / .14); color: #fff; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif;
+  box-shadow: 0 2.4cqmin 8cqmin rgb(0 0 0 / .45);
+}
+.rcBadge { flex: none; width: 10cqmin; height: 10cqmin; border-radius: 50%; display: grid; place-items: center; background: #22d3ee; color: #062a33; }
+.rcText { display: flex; flex-direction: column; min-width: 0; gap: 0.4cqmin; }
+.rcEyebrow { font-size: 2.9cqmin; font-weight: 700; color: #9aa6b5; letter-spacing: 0.01em; }
+.rcRoom { font-size: 7.6cqmin; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rcCount { flex: none; margin-left: 1cqmin; padding: 1cqmin 2cqmin; border-radius: 99cqmin; background: rgb(255 255 255 / .1); font-size: 3.2cqmin; font-weight: 700; color: #cfe9ee; font-variant-numeric: tabular-nums; }
+.rcCount i { font-style: normal; opacity: 0.55; margin: 0 0.3cqmin; }
+.rcRail { position: absolute; left: 0; right: 0; bottom: 0; height: 0.7cqmin; background: rgb(34 211 238 / .16); overflow: hidden; }
+.rcRail i { display: block; width: 38%; height: 100%; border-radius: inherit; background: #22d3ee; animation: rcTravel 2.6s cubic-bezier(.45, 0, .55, 1) infinite; }
+@keyframes rcTravel { from { transform: translateX(-100%); } to { transform: translateX(263%); } }
+.routeCard.still .rcRail i { animation: none; width: 100%; opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { .rcRail i { animation: none; width: 100%; opacity: 0.5; } }
+
 /* ===== Mode perawat ===== */
 .nurseHotspot { position: absolute; right: 0; top: 0; width: 140px; height: 140px; z-index: 45; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: grid; place-items: center; }
 /* umpan balik saat menahan: cincin terisi dalam 2 detik (tidak terlihat bila tidak disentuh) */

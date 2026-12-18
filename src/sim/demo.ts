@@ -36,6 +36,7 @@ export const DEMO_STEPS: DemoStep[] = [
   { atMs: BOOT_MS, frame: init("READY", "All systems operational. Robot is ready."), label: "INIT READY" },
   { atMs: BOOT_MS + 200, frame: { code: "READY", data: { ...ROBOT, mode: "navigation", ready: true } }, label: "READY (robot_api, mode navigasi)" },
   { atMs: BOOT_MS + 4000, frame: { code: "ACK", data: { command_id: "OP", status: "ENQUEUED" } }, label: "Robot menerima tugas (ACK OP)" },
+  { atMs: BOOT_MS + 4500, frame: { code: "ROUTE", data: { ...ROBOT, stops: [{ sequence: 1, room: "R-301" }, { sequence: 2, room: "R-305" }] } }, label: "Rute misi (ROUTE): tujuan 1 = R-301" },
   { atMs: BOOT_MS + 7000, frame: { code: "POSITION", data: { x: 1.2, y: 0.4, yaw: 0, battery: 82 } }, label: "Berjalan menuju kamar" },
   { atMs: BOOT_MS + 12000, frame: { code: "BRIEF", data: SAMPLE_BRIEF }, label: "Ringkasan obat tujuan 1 (BRIEF)", code: "BRIEF" },
   { atMs: BOOT_MS + 12500, frame: { code: "GOAL_COMPLETE", data: { sequence: 1 } }, label: "Tiba di tujuan 1" },

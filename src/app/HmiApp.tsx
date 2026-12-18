@@ -151,7 +151,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   // QA: ?state=<STATE> (BRIEF contoh + frame state), konsol dev: window.__hmiInject(frame)
   useEffect(() => {
     const forced = params.get("state") as RobotState | null;
-    if (forced && STATE_FRAMES[forced]) { inject({ code: "BRIEF", data: SAMPLE_BRIEF }); inject(STATE_FRAMES[forced]); }
+    if (forced && STATE_FRAMES[forced]) { inject({ code: "BRIEF", data: SAMPLE_BRIEF }); inject(STATE_FRAMES[forced]); if (forced === "MOVING") inject({ code: "ROUTE", data: { stops: [{ sequence: 1, room: "R-301" }] } }); }
     if (import.meta.env.DEV) (window as unknown as { __hmiInject?: typeof inject }).__hmiInject = inject;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
