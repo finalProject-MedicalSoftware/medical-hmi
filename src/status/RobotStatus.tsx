@@ -10,7 +10,7 @@ import { Icon, type IconName } from "../ui/Icon";
  *                (nevo.service = navigasi, nevo-mapping.service = pemetaan). Satu kata besar, detik besar, 3 langkah = 3 ruas.
  *  ERROR       – galat robot dengan alasan + apa yang dilakukan pasien.
  *  LOW_BATTERY – baterai rendah, robot kembali mengisi daya.
- *  STUCK       – robot tertahan; minta beri jalan.
+ *  STUCK       – robot tertahan; minta beri jalan. Robot tidak melanjutkan sendiri (menunggu perintah operator).
  * Kalimat untuk pasien menenangkan; pesan mentah robot hanya baris kecil (untuk teknisi/perawat).
  */
 
@@ -101,7 +101,7 @@ export function RobotStatus({ hmi }: { hmi: HmiState; reduced?: boolean }) {
       };
       default: return {
         tone: "warn", icon: "hand" as IconName, eyebrow: "Jalan tertahan", title: "Mohon beri jalan",
-        text: "Ada yang menghalangi robot. Robot akan melanjutkan setelah jalannya terbuka.",
+        text: "Ada yang menghalangi robot. Robot berhenti dan menunggu petugas.",
       };
     }
   })();

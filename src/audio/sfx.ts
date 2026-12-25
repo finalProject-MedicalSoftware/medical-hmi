@@ -60,7 +60,7 @@ export const STATE_CUE: Record<RobotState, Cue | null> = {
 
 /** Kode frame keluar (HMI → robot) → cue. Kode lain memakai "send"; laporan latar belakang tanpa suara. */
 const COMMAND_CUE: Record<string, Cue | null> = {
-  PRESENT_DONE: "presentDone", PICKUP_CONFIRM: "pickupConfirm", HMI_REPORT: null, CALL_STATE: null,
+  PRESENT_DONE: "presentDone", PICKUP_CONFIRM: "pickupConfirm", HMI_REPORT: null, HMI_ATTENTION: null, CALL_STATE: null,
 };
 export const commandCue = (code: string): Cue | null => (code in COMMAND_CUE ? COMMAND_CUE[code] : "send");
 

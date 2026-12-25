@@ -55,7 +55,7 @@ export function reduceTelemetry(t: Telemetry, frame: unknown, now: number): Tele
 
   const b = batteryOf(d);
   if (b !== null) {
-    n = { ...n, battery: b, batteryAt: now, voltage: num(d.voltage) ?? n.voltage, charging: typeof d.charging === "boolean" ? d.charging : n.charging };
+    n = { ...n, battery: b, batteryAt: now, voltage: num(d.bus_voltage) ?? num(d.voltage) ?? n.voltage, charging: typeof d.charging === "boolean" ? d.charging : n.charging };
   }
   if (typeof d.mode === "string" && ["READY", "POSITION", "MAPPING_STATUS", "MODE"].includes(code)) n = { ...n, mode: d.mode };
 

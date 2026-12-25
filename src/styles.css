@@ -110,6 +110,9 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 .hmiPanel .muted { color: #5B6B7F; font-size: clamp(15px, 1.6vw, 20px); }
 
 .hmiPanel.identify { display: grid; grid-template-columns: minmax(220px, 42%) 1fr; gap: 26px; align-items: center; }
+.identifyActions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.identifyActions button { min-height: 72px; padding: 12px 22px; border-radius: 16px; border: 2px solid #CBD5E1; background: #F8FAFC; font: 700 20px 'Atkinson Hyperlegible', system-ui, sans-serif; color: #0F172A; cursor: pointer; }
+.identifyActions button:active { background: #E2E8F0; }
 .scanBox { position: relative; aspect-ratio: 4 / 3; border-radius: 20px; overflow: hidden; background: #0B0F14; }
 .scanBox video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 .scanBox video.hidden { display: none; }
@@ -306,7 +309,8 @@ label.range { display: grid; grid-template-columns: 70px 1fr; align-items: cente
 .introLink[data-tone="ok"] span { background: #34D399; }
 .introLink[data-tone="warn"] span { background: #F59E0B; }
 /* di pojok Mode Perawat; cincin gelap agar terlihat juga di layar pagi yang terang */
-.linkDot { position: fixed; right: 18px; top: 18px; width: 14px; height: 14px; border-radius: 50%; background: #F59E0B; box-shadow: 0 0 0 3px #1a1d20; pointer-events: none; z-index: 50; }
+.linkDot { position: fixed; right: 18px; top: 18px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; background: #1a1d20; color: #fff; font: 700 15px 'Atkinson Hyperlegible', system-ui, sans-serif; pointer-events: none; z-index: 50; }
+.linkDot::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #F59E0B; }
 
 /* ── Notifikasi staf (goey-toast, ui/notify.ts): permukaan putih, garis netral, judul memakai tinta semantik NEVO (≥5,3:1) ── */
 [data-sonner-toaster] {

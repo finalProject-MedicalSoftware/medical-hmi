@@ -4,7 +4,7 @@ const MAX_TRIES = 5;
 const LOCK_MS = 30_000;
 
 /** Gerbang PIN 4 digit sebelum masuk Pengaturan. 5 salah beruntun = terkunci 30 detik. */
-export function PinPad({ pin, onSuccess, onCancel }: { pin: string; onSuccess: () => void; onCancel: () => void }) {
+export function PinPad({ pin, title = "Pengaturan", onSuccess, onCancel }: { pin: string; title?: string; onSuccess: () => void; onCancel: () => void }) {
   const [typed, setTypedState] = useState("");
   const typedRef = useRef("");
   const triesRef = useRef(0);
@@ -30,9 +30,9 @@ export function PinPad({ pin, onSuccess, onCancel }: { pin: string; onSuccess: (
   };
 
   return (
-    <div className="pinOverlay" role="dialog" aria-label="Masukkan PIN pengaturan" onDoubleClick={(e) => e.stopPropagation()}>
+    <div className="pinOverlay" role="dialog" aria-label={`Masukkan PIN ${title}`} onDoubleClick={(e) => e.stopPropagation()}>
       <div className="pinCard">
-        <div className="pinTitle">Pengaturan</div>
+        <div className="pinTitle">{title}</div>
         <div className="pinSub">{locked ? `Terkunci ${Math.ceil((lockedUntil - now) / 1000)} detik` : "Masukkan PIN"}</div>
         <div className={`pinDots ${shake ? "shake" : ""}`} aria-live="polite">{[0, 1, 2, 3].map((i) => <span key={i} className={i < typed.length ? "on" : ""} />)}</div>
         {tries > 0 && !locked && <div className="pinErr" role="alert">PIN salah ({MAX_TRIES - tries} percobaan lagi)</div>}

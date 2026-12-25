@@ -47,12 +47,14 @@ export function describe(info: LinkInfo, cfg: LinkConfig, paired: boolean, secs:
   }
 }
 
-const TRANSPORTS: { id: Transport; icon: IconName; label: string; desc: string }[] = [
+const ALL_TRANSPORTS: { id: Transport; icon: IconName; label: string; desc: string }[] = [
   { id: "gateway", icon: "server", label: "Gateway", desc: "Wi-Fi ke medical-ws. Jalur utama dengan token perangkat." },
   { id: "local", icon: "wifi", label: "WS lokal", desc: "Wi-Fi langsung ke robot, tanpa gateway." },
   { id: "usb", icon: "usb", label: "Kabel USB", desc: "ADB forward ke 127.0.0.1 di tablet." },
   { id: "sim", icon: "play", label: "Simulasi", desc: "Tanpa robot, untuk demo dan uji tampilan." },
 ];
+// Produksi: tidak ada mode simulasi (tablet tidak boleh berjalan tanpa robot tanpa disadari).
+const TRANSPORTS = ALL_TRANSPORTS.filter((t) => import.meta.env.DEV || t.id !== "sim");
 
 /** Pindai QR pairing {"ws","ui_id","code"} dengan kamera (BarcodeDetector bila tersedia). Tampil di tempat, bukan modal. */
 function QrScan({ onResult, onClose }: { onResult: (text: string) => void; onClose: () => void }) {

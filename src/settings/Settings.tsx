@@ -14,7 +14,7 @@ import "./settings.css";
  * dikembangkan untuk HMI medis. Dibuka dari Mode Perawat (PIN) atau ditambatkan di samping layar (?layout=sidebar).
  */
 export type SectionId = "robot" | "map" | "tray" | "connection" | "usb" | "sound" | "camera" | "call" | "security" | "diagnostics" | "developer" | "about";
-const SECTIONS: { id: SectionId; label: string; icon: IconName; group: string }[] = [
+const ALL_SECTIONS: { id: SectionId; label: string; icon: IconName; group: string }[] = [
   { id: "robot", label: "Robot & baterai", icon: "battery", group: "Robot" },
   { id: "map", label: "Peta & posisi", icon: "map", group: "Robot" },
   { id: "tray", label: "Tray obat", icon: "list", group: "Robot" },
@@ -28,6 +28,8 @@ const SECTIONS: { id: SectionId; label: string; icon: IconName; group: string }[
   { id: "developer", label: "Pengembang", icon: "wrench", group: "Sistem" },
   { id: "about", label: "Tentang", icon: "info", group: "Sistem" },
 ];
+// Produksi: submenu Pengembang (demo, gelang contoh, data seed) tidak tersedia di tablet.
+const SECTIONS = ALL_SECTIONS.filter((s) => import.meta.env.DEV || s.id !== "developer");
 const KEY = "nevo-hmi-settings-tab";
 
 
@@ -66,7 +68,7 @@ export function Settings({ ctx, onClose, docked = false, initial }: { ctx: Setti
       case "call": return <CallPage ctx={ctx} />;
       case "security": return <SecurityPage ctx={ctx} />;
       case "diagnostics": return <DiagnosticsPage ctx={ctx} />;
-      case "developer": return <DeveloperPage ctx={ctx} />;
+      case "developer": return import.meta.env.DEV ? <DeveloperPage ctx={ctx} /> : null;
     }
   })();
 

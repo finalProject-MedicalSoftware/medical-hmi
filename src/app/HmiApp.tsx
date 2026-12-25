@@ -101,6 +101,8 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoPickup, push]);
 
+  // permintaan bantuan terakhir: dikirim ulang saat sambungan pulih agar web tidak ketinggalan
+  const attentionRef = useRef<Record<string, unknown> | null>(null);
   const resendRef = useRef(new Map<string, ReturnType<typeof setInterval>>());
   const sfxRef = useRef((_c: Cue | null) => {});
   const onSend = useCallback((code: string, data: Record<string, unknown> = {}) => {
@@ -110,16 +112,20 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     // tertahan di "Sudah jelas? Terima kasih"; sekaligus mencegah demo memutar robot sungguhan.
     // Henti darurat SELALU dikirim ke robot.
     const real = demoRef.current && code !== "EMERGENCY_STOP" ? false : send(code, data);
-    if (!real) simulateRobot(code);
+    // Produksi: link putus TIDAK boleh memunculkan fase robot karangan. Simulasi hanya untuk mode dev.
+    if (!real && import.meta.env.DEV) simulateRobot(code);
     // Link putus saat konfirmasi diambil: layar tablet sudah lanjut tapi robot masih menunggu. Kirim ulang sampai tersambung (maks 3 menit).
-    if (!real && code === "PICKUP_CONFIRM" && !demoRef.current) {
+    if (code === "HMI_ATTENTION" && !demoRef.current) attentionRef.current = real && data.active === false ? null : data;
+    // Henti darurat yang gagal terkirim diulang sampai terkirim atau layar henti berakhir.
+    if (!real && ((code === "PICKUP_CONFIRM" && !demoRef.current) || code === "EMERGENCY_STOP")) {
+      const estop = code === "EMERGENCY_STOP";
       const key = `${code}:${String(data.sequence)}`;
       if (!resendRef.current.has(key)) {
         let tries = 0;
         const iv = setInterval(() => {
           tries += 1;
-          if (send(code, data) || tries >= 90) { clearInterval(iv); resendRef.current.delete(key); }
-        }, 2000);
+          if (send(code, data) || (!estop && tries >= 90)) { clearInterval(iv); resendRef.current.delete(key); }
+        }, estop ? 500 : 2000);
         resendRef.current.set(key, iv);
       }
     }
@@ -151,13 +157,33 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   // QA: ?state=<STATE> (BRIEF contoh + frame state), konsol dev: window.__hmiInject(frame)
   useEffect(() => {
     const forced = params.get("state") as RobotState | null;
-    if (forced && STATE_FRAMES[forced]) { inject({ code: "BRIEF", data: SAMPLE_BRIEF }); inject(STATE_FRAMES[forced]); if (forced === "MOVING") inject({ code: "ROUTE", data: { stops: [{ sequence: 1, room: "R-301" }] } }); }
+    if (import.meta.env.DEV && forced && STATE_FRAMES[forced]) { inject({ code: "BRIEF", data: SAMPLE_BRIEF }); inject(STATE_FRAMES[forced]); if (forced === "MOVING") inject({ code: "ROUTE", data: { stops: [{ sequence: 1, room: "R-301" }] } }); }
     if (import.meta.env.DEV) (window as unknown as { __hmiInject?: typeof inject }).__hmiInject = inject;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // henti darurat mengambil alih dari state apa pun (kontrak hmi.md §10.4): Pengaturan ditutup agar layar merah terlihat
-  useEffect(() => { if (hmi.hmi.state === "EMERGENCY_STOP") setSettingsOpen(false); }, [hmi.hmi.state]);
+  useEffect(() => {
+    const estop = hmi.hmi.state === "EMERGENCY_STOP";
+    if (estop) setSettingsOpen(false);
+    // Masuk henti: pelepasan robot yang tertunda batal. Keluar henti: pengulangan STOP yang belum terkirim batal.
+    resendRef.current.forEach((iv, key) => {
+      if (key.startsWith(estop ? "PICKUP_CONFIRM" : "EMERGENCY_STOP")) { clearInterval(iv); resendRef.current.delete(key); }
+    });
+  }, [hmi.hmi.state]);
+  useEffect(() => {
+    const a = attentionRef.current;
+    if (hmi.info.status !== "session" || !a) return;
+    if (send("HMI_ATTENTION", a) && a.active === false) attentionRef.current = null;
+  }, [hmi.info.status, send]);
+  // Kiosk tanpa penjaga: setelah percobaan otomatis habis, coba lagi tiap menit.
+  const reconnect = useRef(hmi.connect);
+  reconnect.current = hmi.connect;
+  useEffect(() => {
+    if (hmi.info.status !== "failed") return;
+    const id = setTimeout(() => reconnect.current(), 60_000);
+    return () => clearTimeout(id);
+  }, [hmi.info.status]);
 
   const vision = useVision(visionOn && call.call.phase === "idle", prefs.flipCamera, prefs.waveSensitivity);
   const voice = useVoice({ enabled: prefs.voiceOn, volume: (prefs.volume / 100) * (prefs.voiceVolume / 100), rate: prefs.voiceRate });
@@ -244,7 +270,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     else if (now === "replaced") notify.warning("Sesi diambil alih", "Perangkat lain sekarang memegang sesi tablet ini.", id);
   }, [hmi.info.status, hmi.cfg.transport, hmi.cfg.robotId]);
 
-  // titik amber untuk staf: sambungan robot masih bermasalah > 5 dtk (tanpa teks, pasien tidak terganggu)
+  // tanda kecil di pojok: sambungan robot masih bermasalah > 5 dtk
   const linkDown = hmi.cfg.transport !== "sim" && hmi.info.status !== "session";
   const [linkDot, setLinkDot] = useState(false);
   useEffect(() => {
@@ -291,7 +317,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
       {stageEl}
       {docked ? <div className="simSettings"><Settings ctx={ctx} docked initial={(params.get("settings") || undefined) as SectionId | undefined} /></div> : settingsOpen && <Settings ctx={ctx} initial={(params.get("settings") || undefined) as SectionId | undefined} onClose={() => setSettingsOpen(false)} />}
       {setup && !settingsOpen && <SetupSheet ctx={ctx} onDone={() => setSetup(false)} />}
-      {linkDot && linkDown && !docked && !intro && call.call.phase === "idle" && hmi.hmi.state !== "EMERGENCY_STOP" && <span className="linkDot" role="img" aria-label="Sambungan robot bermasalah" />}
+      {linkDot && linkDown && !docked && !intro && call.call.phase === "idle" && hmi.hmi.state !== "EMERGENCY_STOP" && <span className="linkDot" role="status">{hmi.info.status === "unpaired" || hmi.info.status === "revoked" ? "Tablet belum dipasangkan" : "Sambungan terputus"}</span>}
       {intro && <Intro reduced={reducedMotion} link={bootLink(hmi.cfg, hmi.info.status, hmi.instanceId !== null)} onDone={endIntro} />}
       <GooeyToaster position="top-center" offset={16} theme="light" preset="smooth" spring={!reducedMotion} sound={false} closeOnEscape={false} visibleToasts={3} duration={4000} />
       <div className="dimmer" style={{ opacity: dimOpacity }} aria-hidden="true" />

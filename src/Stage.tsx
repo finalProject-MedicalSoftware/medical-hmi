@@ -5,7 +5,7 @@ import { CAPTION_WORD, CAPTION_WORDS, DELAY, DUR, EASE, SCENE_VARIANTS, SPRING }
 import { Face, type FaceMode } from "./face/Face";
 import type { Cue } from "./audio/sfx";
 import type { Expression } from "./face/expressions";
-import { currentDestination, ESTOP_CLEAR, expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
+import { currentDestination, ESTOP_CLEAR, SKIP_DONE, SKIP_STOP, expressionFor, shouldShowPatientData, type HmiState } from "./states/machine";
 import { buildTimeline, type Entry } from "./meds/timeline";
 import { MotionCard } from "./cards/MotionCard";
 import { RecipeCard } from "./cards/RecipeCard";
@@ -25,9 +25,11 @@ import type { ScanMethod } from "./identity/WristbandScan";
 // three.js dimuat terpisah (chunk sendiri) agar layar wajah tetap cepat tampil.
 const World3D = lazy(() => import("./world3d/World3D"));
 
-/** Batas tampilan (robot punya timeout sendiri): pengingat lembut 60 dtk, batas 120 dtk. */
+/** Pengingat 60 dtk; pada 120 dtk perawat dipanggil (HMI_ATTENTION). Robot tidak pernah dilepas otomatis: perawat yang memutuskan. */
 export const PICKUP_REMINDER_MS = 60_000;
 export const PICKUP_TIMEOUT_MS = 120_000;
+/** Pengingat suara diulang tiap menit, paling banyak sekian kali (tidak mengganggu bangsal terus-menerus). */
+const PICKUP_REMINDER_MAX = 5;
 /** Tunggu PHASE dari robot setelah PRESENT_DONE; lebih lama dari ini = robot tidak berputar. */
 const NO_ROTATE_WAIT_MS = 4_000;
 /** Lama layar "Terima kasih" sebelum kembali diam. */
@@ -163,9 +165,31 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
     onLocalFrame?.({ code: "PHASE", data: { sequence: hmi.sequence ?? 1, phase: "COLLECTED" } });
     homeTimer.current = setTimeout(() => {
       homeTimer.current = undefined;
-      send.current("PICKUP_CONFIRM", { sequence });
+      send.current("PICKUP_CONFIRM", { sequence, method: "NURSE_MANUAL" });
     }, COLLECTED_HOLD_MS + 500);
   };
+  /**
+   * Obat tidak diserahkan (ditekan perawat). Pada mode putar robot menunggu dua kali di bed yang sama: lepas goal tiba,
+   * tunggu selesai berputar (skip.ready), baru lepas goal putar dengan collected:false.
+   */
+  const skipStop = () => {
+    const rotate = hmi.brief?.rotateSequence;
+    const goal = hmi.skip?.goal ?? rotate ?? hmi.sequence ?? 1;
+    clearTimeout(homeTimer.current);
+    homeTimer.current = undefined;
+    const ready = hmi.skip ? hmi.skip.ready : !rotate || hmi.state === "WAITING_PICKUP";
+    if (!ready && hmi.state !== "ROTATING") onSend("PICKUP_CONFIRM", { sequence: goal - 1, method: "ROTATE_ADVANCE" });
+    onLocalFrame?.({ code: SKIP_STOP, data: { goal, ready } });
+  };
+  const skipReady = hmi.state === "NOT_COLLECTED" && hmi.skip?.ready && !hmi.skip.held ? hmi.skip.goal : null;
+  useEffect(() => {
+    if (skipReady === null) return;
+    const t = setTimeout(() => {
+      send.current("PICKUP_CONFIRM", { sequence: skipReady, collected: false, method: "NURSE_SKIP" });
+      local.current?.({ code: SKIP_DONE, data: {} });
+    }, COLLECTED_HOLD_MS + 500);
+    return () => clearTimeout(t);
+  }, [skipReady]);
   // Sesudah "Terima kasih", kembali ke wajah biasa walau robot tidak mengirim status.
   useEffect(() => {
     if (hmi.state !== "COLLECTED") return;
@@ -208,6 +232,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
     setIdStatus(mism >= 2 ? "blocked" : "retry");
     voice?.speak(mism >= 2 ? SAY.identifyWrong : SAY.identifyRetry);
   };
+  const [staffRequest, setStaffRequest] = useState(0);
   const asking = presenting && entry.kind === "ask";
   const now = useNow(hmi.state === "WAITING_PICKUP" || hmi.state === "COLLECTED" || asking);
   const askStart = useRef(0);
@@ -246,6 +271,14 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
     return { item: entry.itemIndex, steps, index: entry.stepIndex };
   }, [timeline, entry]);
   const elapsedPickup = hmi.state === "WAITING_PICKUP" ? now - hmi.since : 0;
+  // Minta perawat datang (gateway → web). Hanya pemberitahuan; nomor yang dikirim = urutan manifest dari BRIEF.
+  const attentionSeq = hmi.brief?.sequence ?? null;
+  const attention = attentionSeq === null ? null : held && idStatus === "blocked" ? "IDENTITY_BLOCKED" : elapsedPickup >= PICKUP_TIMEOUT_MS ? "PICKUP_TIMEOUT" : null;
+  useEffect(() => {
+    if (!attention) return;
+    send.current("HMI_ATTENTION", { sequence: attentionSeq, reason: attention, active: true });
+    return () => send.current("HMI_ATTENTION", { sequence: attentionSeq, reason: attention, active: false });
+  }, [attention, attentionSeq]);
   // sesudah konfirmasi ambil: gambar tray dengan kompartemen kosong tampil sebentar sebelum "Terima kasih" saja
   const takenShown = hmi.state === "COLLECTED" && !!hmi.brief?.placement && now - hmi.since < TAKEN_SHOW_MS;
   const speech = ((): { key: string; text: string; chime?: boolean } | null => {
@@ -253,9 +286,9 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
       case "ARRIVED": case "PRESENTING": return { key: `P${entryIdx}-${jumpN}`, text: entry.say, chime: entry.kind === "greet" };
       case "IN_CALL": return { key: "IN_CALL", text: SAY.calling };
       case "ROTATING": return { key: "ROTATING", text: SAY.rotating };
-      case "WAITING_PICKUP": return elapsedPickup >= PICKUP_REMINDER_MS ? { key: "PICK2", text: SAY.pickupReminder } : { key: "PICK1", text: SAY.pickup, chime: true };
+      case "WAITING_PICKUP": return elapsedPickup >= PICKUP_REMINDER_MS ? { key: `PICK2-${Math.min(PICKUP_REMINDER_MAX, Math.floor(elapsedPickup / PICKUP_REMINDER_MS))}`, text: SAY.pickupReminder } : { key: "PICK1", text: SAY.pickup, chime: true };
       case "COLLECTED": return { key: "COLLECTED", text: SAY.thanks };
-      case "NOT_COLLECTED": return { key: "NOT_COLLECTED", text: SAY.notCollected };
+      case "NOT_COLLECTED": return hmi.skip && !hmi.skip.ready && !hmi.skip.held ? { key: "SKIP_ROTATE", text: SAY.rotating } : { key: "NOT_COLLECTED", text: SAY.notCollected };
       case "EMERGENCY_STOP": return { key: "ESTOP", text: SAY.estop };
       default: return null;
     }
@@ -296,13 +329,15 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
         return {
           phase: "pickup",
           caption: elapsed >= PICKUP_REMINDER_MS ? "Mohon ambil obat Anda" : "Silakan ambil obat Anda",
-          sub: hmi.brief?.placement ? `Ambil di ${placementText(hmi.brief.placement)}, di belakang robot` : "Obat ada di tempat obat, di belakang robot",
+          sub: elapsed >= PICKUP_TIMEOUT_MS ? "Bila perlu bantuan, tunggu perawat di dekat robot" : hmi.brief?.placement ? `Ambil di ${placementText(hmi.brief.placement)}, di belakang robot` : "Obat ada di tempat obat, di belakang robot",
           panel: hmi.brief?.placement ? "tray" : undefined,
           expr: "waiting", ring: { fraction: elapsed / PICKUP_TIMEOUT_MS, label: "Sisa waktu mengambil obat" },
         };
       }
       case "COLLECTED": return { phase: "thanks", caption: "Terima kasih", sub: "Cepat sembuh", expr: "happy", panel: takenShown ? "tray" : undefined };
-      case "NOT_COLLECTED": return { phase: "notCollected", caption: "Obat tidak diambil", sub: "Perawat akan datang membantu Anda", expr: "sad" };
+      case "NOT_COLLECTED": if (hmi.skip?.held) return { phase: "notCollected", caption: "Menunggu perawat", sub: "Petugas: buka Mode Perawat di pojok kanan atas untuk melanjutkan robot", expr: "waiting" };
+        if (hmi.skip && !hmi.skip.ready) return { phase: "rotate", caption: "Robot berputar", sub: "Mohon beri ruang. Jangan ambil obat dari robot.", expr: "turning" };
+        return { phase: "notCollected", caption: "Obat tidak diambil", sub: "Perawat akan datang membantu Anda", expr: "sad" };
       case "MAPPING": return { caption: "", expr: flagFlash ? "happy" : "focused" };
       default: return { caption: "", expr: expressionFor(hmi.state) };
     }
@@ -342,7 +377,10 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
                 <motion.div key={sceneKey} className="sceneShot card3d" variants={SCENE_VARIANTS} initial="initial" animate="animate" exit="exit">{recipe ? <RecipeCard steps={recipe.steps} index={recipe.index} reduced={r} onCue={onCue} /> : <MotionCard step={view.step} reduced={r} />}</motion.div>
               )}
             </AnimatePresence>
-            {showData && view.panel === "identify" && hmi.brief?.patient && <IdentifyPanel mrnHash={hmi.brief.patient.mrnHash} initials={hmi.brief.patient.initials} status={idStatus} onResult={onScan} />}
+            {showData && view.panel === "identify" && hmi.brief?.patient && <IdentifyPanel mrnHash={hmi.brief.patient.mrnHash} initials={hmi.brief.patient.initials} status={idStatus} onResult={onScan}
+              onRescan={() => { setIdStatus("waiting"); voice?.speak(SAY.identify); }}
+              onCallNurse={onCallRequest ? () => { if (report.current) report.current.doctorCalled = true; onCallRequest(); } : undefined}
+              onStaff={() => setStaffRequest((n) => n + 1)} />}
             {showData && view.panel === "allergy" && entry.kind === "allergy" && <AllergyCard allergies={entry.allergies} />}
             {showData && view.panel === "summary" && hmi.brief && <SummaryPanel brief={hmi.brief} onQrShown={() => { if (report.current) report.current.scheduleQrShown = true; }} />}
             {/* letak kompartemen bukan data identitas: boleh tampil juga sesaat setelah COLLECTED */}
@@ -383,10 +421,11 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z" fill="currentColor" /><path d="M12 7.5v6M12 16.5h.01" stroke="#b3122a" strokeWidth="2.6" strokeLinecap="round" /></svg>
           <h1>Robot berhenti darurat</h1>
           <p>Mohon tetap di tempat. Perawat akan membantu.</p>
+          {hmi.estopLatched && <small>Petugas: lepas henti darurat dari web setelah area aman.</small>}
           {hmi.error && <small>{hmi.error}</small>}
         </div>
       )}
-      <NurseHotspot hmi={hmi} onOpenSettings={onOpenSettings} actions={{
+      <NurseHotspot hmi={hmi} onOpenSettings={onOpenSettings} openRequest={staffRequest} actions={{
         clearEstop: onLocalFrame ? () => onLocalFrame({ code: ESTOP_CLEAR, data: {} }) : undefined,
         emergencyStop: () => {
           onSend("EMERGENCY_STOP", { reason: "HMI_PERAWAT" });
@@ -398,6 +437,7 @@ export function Stage({ hmi, mode, blinkEverySec, voice, gaze, reduced, override
         skipToSummary: () => { const i = timeline.findIndex((e) => e.kind === "summary"); if (i >= 0) goTo(i); },
         callDoctor: onCallRequest ? () => { if (report.current) report.current.doctorCalled = true; onCallRequest(); } : undefined,
         confirmHandedOver: handOver,
+        skipStop,
       }} />
     </div>
   );

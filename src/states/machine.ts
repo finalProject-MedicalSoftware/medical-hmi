@@ -47,6 +47,13 @@ export interface HmiState {
   error: string | null; // pesan galat terakhir dari robot
   mapping: MappingInfo | null; // sesi pemetaan (layar MAPPING)
   route: RouteStop[] | null; // daftar ruangan tujuan misi ini (frame ROUTE dari backend); hanya kode ruangan, bukan data pasien
+  /** Henti darurat dikunci gateway: hanya operator (web) yang melepas; tombol perawat tidak menutup layar merah. */
+  estopLatched: boolean;
+  /** Pelayanan pasien yang terpotong henti darurat; tidak ditampilkan, dipulihkan setelah kunci dilepas. */
+  resume: { state: RobotState; brief: Brief | null; sequence: number | null; skip: HmiState["skip"]; at: number } | null;
+  /** Pasien dilewati perawat: `goal` = nomor goal robot yang harus dilepas, `ready` = robot sudah menunggu di goal itu,
+   *  `held` = terpotong henti darurat, tunggu perawat menekan lagi. */
+  skip: { goal: number; ready: boolean; held?: boolean } | null;
 }
 
 /** Satu tujuan dalam manifest: `sequence` sama dengan nomor GOAL_COMPLETE saat robot tiba. */
@@ -139,7 +146,7 @@ const PHASES = new Set<RobotState>(["IDLE", "ARRIVED", "PRESENTING", "IN_CALL", 
 const BUSY = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "ARRIVED", "PRESENTING", "IN_CALL", "ROTATING", "WAITING_PICKUP", "STUCK"]);
 
 export function initial(now: number): HmiState {
-  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null, init: null, error: null, mapping: null, route: null };
+  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null, init: null, error: null, mapping: null, route: null, estopLatched: false, resume: null, skip: null };
 }
 
 /** Rute dibuang saat robot kembali diam/tidur/mulai ulang: tidak boleh bocor ke misi berikutnya. */
@@ -160,6 +167,49 @@ export const ESTOP_CLEAR = "ESTOP_CLEAR";
 // READY/STATUS sengaja TIDAK mengakhiri henti darurat: robot_api mengirim READY berkala (tiap 5 dtk) sehingga
 // layar merah hilang sendiri sebelum operator me-reset. Keluar hanya lewat reset eksplisit (web) atau "Selesai" perawat.
 const ESTOP_EXIT = new Set([ESTOP_CLEAR, "ESTOP_RESET"]);
+/** Frame lokal (tidak dikirim ke robot): perawat melewati pasien ini / robot sudah dilepas ke tujuan berikutnya. */
+export const SKIP_STOP = "SKIP_STOP", SKIP_DONE = "SKIP_DONE";
+
+/** State sesudah henti darurat: mulai lagi dari awal penjelasan (scan ulang), kecuali obat memang sudah siap diambil. */
+const RESUME_AS: Partial<Record<RobotState, RobotState>> = {
+  ARRIVED: "ARRIVED", PRESENTING: "ARRIVED", IN_CALL: "ARRIVED", ROTATING: "ROTATING", WAITING_PICKUP: "WAITING_PICKUP", COLLECTED: "WAITING_PICKUP",
+};
+/** Setelah selama ini, keadaan di samping pasien dianggap sudah berubah: jangan tampilkan lagi obatnya. */
+export const RESUME_MAX_MS = 30 * 60_000;
+
+function enterEstop(s: HmiState, now: number, reason: string | null, latched: boolean): HmiState {
+  if (s.state === "EMERGENCY_STOP") return { ...s, error: reason ?? s.error, estopLatched: latched || s.estopLatched };
+  const back = s.skip ? "NOT_COLLECTED" : RESUME_AS[s.state];
+  const resume = back ? { state: back, brief: s.brief, sequence: s.sequence, skip: s.skip, at: now } : null;
+  return to(s, "EMERGENCY_STOP", now, { error: reason, estopLatched: latched, resume, skip: null });
+}
+
+/** Robot bisa saja baru sampai/selesai berputar saat STOP ditekan: layar tetap merah, tetapi posisinya dicatat. */
+function trackDuringEstop(s: HmiState, code: string, d: Record<string, unknown>, now: number): HmiState {
+  const r = s.resume;
+  if (code === "ACK" && d.command_id === "INTERRUPT_CONFIRM" && d.status === "RETURNING_HOME") return { ...s, resume: null };
+  if (code === "BRIEF" && r) {
+    const brief = parseBrief(d);
+    return brief ? { ...s, resume: { ...r, brief, sequence: brief.sequence } } : s;
+  }
+  if (code !== "GOAL_COMPLETE" || typeof d.sequence !== "number" || d.sequence < 1) return s;
+  if (r?.skip && d.sequence === r.skip.goal) return { ...s, resume: { ...r, skip: { ...r.skip, ready: true } } };
+  if (r && d.sequence === r.brief?.rotateSequence) return { ...s, resume: { ...r, state: "WAITING_PICKUP" } };
+  return { ...s, resume: { state: "ARRIVED", brief: null, sequence: d.sequence, skip: null, at: now } };
+}
+
+function exitEstop(s: HmiState, now: number): HmiState {
+  const done = { error: null, estopLatched: false, resume: null, lastTaskAt: now };
+  const r = s.resume;
+  if (!r) return to(s, s.mapping?.active ? "MAPPING" : "IDLE", now, done);
+  // Melepas henti darurat tidak boleh menggerakkan robot: pelepasan ke tujuan berikutnya menunggu perawat (held).
+  if (r.skip) return to(s, "NOT_COLLECTED", now, { ...done, sequence: r.sequence, skip: { ...r.skip, held: true } });
+  if (now - r.at <= RESUME_MAX_MS) return to(s, r.state, now, { ...done, brief: r.brief, sequence: r.sequence });
+  // Terlalu lama: data obat dibuang, tetapi robot masih menunggu di bed, jadi perawat tetap punya jalan keluar.
+  const rotate = r.brief?.rotateSequence;
+  const goal = rotate ?? r.sequence ?? 1;
+  return to(s, "NOT_COLLECTED", now, { ...done, sequence: r.sequence, skip: { goal, ready: !rotate || r.state === "WAITING_PICKUP", held: true } });
+}
 
 function to(s: HmiState, state: RobotState, now: number, patch: Partial<HmiState> = {}): HmiState {
   const changed = state !== s.state;
@@ -178,20 +228,28 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
   if (typeof bat === "number" && Number.isFinite(bat)) next = { ...next, battery: bat };
 
   if (code === "EMERGENCY_STOP" || (code === "ACK" && d.command_id === "EMERGENCY_STOP" && d.status === "STOPPED")) {
-    if (code === "ACK" && next.state === "EMERGENCY_STOP") return next;
     const reason = typeof d.reason === "string" ? d.reason : typeof d.message === "string" ? d.message : null;
-    return to(next, "EMERGENCY_STOP", now, { error: reason });
+    return enterEstop(next, now, reason, d.latched === true);
+  }
+  // Denyut gateway membawa status kunci: menyelaraskan tablet yang sempat terputus saat stop/reset terjadi.
+  if (code === "ROBOT_PRESENCE" && typeof d.estop_latched === "boolean") {
+    if (d.estop_latched) return enterEstop(next, now, null, true);
+    return next.state === "EMERGENCY_STOP" && next.estopLatched ? exitEstop(next, now) : next;
   }
   if (next.state === "EMERGENCY_STOP") {
     const resetAck = code === "ACK" && d.command_id === "ESTOP_RESET" && d.status === "RESET";
-    if (!ESTOP_EXIT.has(code) && !resetAck) return next;
-    const back = next.mapping?.active ? "MAPPING" : "IDLE";
-    return to(next, back, now, { error: null });
+    if (!ESTOP_EXIT.has(code) && !resetAck) return trackDuringEstop(next, code, d, now);
+    if (code === ESTOP_CLEAR && next.estopLatched) return next; // hanya operator yang melepas kunci gateway
+    return exitEstop(next, now);
   }
 
   switch (code) {
     case "ACK":
-      if (d.command_id === "OP" && d.status === "ENQUEUED") next = to(next, "TASK_RECEIVED", now, { lastTaskAt: now, sequence: null, route: null });
+      if (d.command_id === "OP" && d.status === "ENQUEUED") next = to(next, "TASK_RECEIVED", now, { lastTaskAt: now, sequence: null, route: null, skip: null });
+      // Operator memulangkan robot setelah interupsi/henti darurat: pelayanan di bed ini berakhir.
+      else if (d.command_id === "INTERRUPT_CONFIRM" && d.status === "RETURNING_HOME") next = to(next, "MOVING", now, { lastTaskAt: now, route: null, skip: null });
+      // Robot tersangkut kembali IDLE dan menunggu perintah; MOVE baru (mis. pulang) berarti sudah ditangani.
+      else if (d.command_id === "MOVE" && d.status === "ACCEPTED" && next.state === "STUCK") next = to(next, "MOVING", now, { lastTaskAt: now });
       else if (d.command_id === "MAPPING_START" && d.status === "STARTED") {
         // robot me-restart stack ke mapping (INIT berikutnya → BOOTING), kecuali sudah mapping.
         // INIT restart tidak membawa `mode` → catat mode TUJUAN di sini agar layar persiapan tidak memakai mode lama.
@@ -235,15 +293,16 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
         else if (normMode(d.mode) !== "MAPPING" && next.state === "MAPPING") next = to(next, "IDLE", now);
       }
       if (next.state === "TASK_RECEIVED" ||
-          ((next.state === "COLLECTED" || next.state === "NOT_COLLECTED") && now - next.since >= RESULT_HOLD_MS)) {
+          (!next.skip && (next.state === "COLLECTED" || next.state === "NOT_COLLECTED") && now - next.since >= RESULT_HOLD_MS)) {
         next = to(next, "MOVING", now, { lastTaskAt: now });
       }
       break;
     case "GOAL_COMPLETE":
       // goal kedua di bed yang sama = robot selesai berputar, bukan tiba lagi
-      if (typeof d.sequence === "number" && d.sequence === next.brief?.rotateSequence) {
+      if (next.skip && d.sequence === next.skip.goal) next = { ...next, skip: { ...next.skip, ready: true } };
+      else if (typeof d.sequence === "number" && d.sequence === next.brief?.rotateSequence) {
         if (next.state === "ROTATING") next = to(next, "WAITING_PICKUP", now, { lastTaskAt: now });
-      } else if (typeof d.sequence === "number" && d.sequence >= 1) next = to(next, "ARRIVED", now, { sequence: d.sequence, lastTaskAt: now });
+      } else if (typeof d.sequence === "number" && d.sequence >= 1) next = to(next, "ARRIVED", now, { sequence: d.sequence, lastTaskAt: now, skip: null });
       break;
     case "PHASE":
       if (typeof d.phase === "string" && PHASES.has(d.phase as RobotState)) {
@@ -251,6 +310,13 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
           lastTaskAt: now, ...(typeof d.sequence === "number" ? { sequence: d.sequence } : {}),
         });
       }
+      break;
+    case SKIP_STOP:
+      // tanpa nama/obat di layar: orang yang salah tidak boleh diarahkan ke tempat obat
+      next = to(next, "NOT_COLLECTED", now, { brief: null, lastTaskAt: now, skip: typeof d.goal === "number" ? { goal: d.goal, ready: d.ready === true } : null });
+      break;
+    case SKIP_DONE:
+      next = { ...next, skip: null, since: now };
       break;
     case "ROUTE": {
       // backend → gateway → tablet hasil pairing: ruangan tujuan tiap urutan (ditampilkan saat MOVING)
@@ -288,7 +354,7 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
       if (mode === "MAPPING") next = { ...next, mapping: next.mapping?.active ? next.mapping : freshMapping(now) };
       else if (mode === "NAVIGATION" && next.mapping?.active) next = { ...next, mapping: { ...next.mapping, active: false } };
       // READY berkala tidak boleh memotong layar "Terima kasih" (robot pulang setelah layar itu selesai)
-      if (!BUSY.has(next.state) && next.state !== "COLLECTED" && !checking) next = to(next,mode === "MAPPING" ? "MAPPING" : "IDLE", now, { error: null });
+      if (!BUSY.has(next.state) && next.state !== "COLLECTED" && !(next.state === "NOT_COLLECTED" && next.skip) && !checking) next = to(next,mode === "MAPPING" ? "MAPPING" : "IDLE", now, { error: null });
       break;
     }
     default:

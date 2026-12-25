@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { initial, reduce, tick, expressionFor, shouldShowPatientData, SLEEP_AFTER_MS, ESTOP_CLEAR, type HmiState } from "./machine";
+import { initial, reduce, tick, expressionFor, shouldShowPatientData, SLEEP_AFTER_MS, ESTOP_CLEAR, SKIP_STOP, RESUME_MAX_MS, type HmiState } from "./machine";
 
 const T0 = 1_000_000;
 const run = (frames: unknown[], s: HmiState = initial(T0)) => frames.reduce<HmiState>((acc, f, i) => reduce(acc, f, T0 + i * 1000), s);
@@ -233,5 +233,50 @@ describe("E-stop dari web", () => {
     expect(s.state).toBe("EMERGENCY_STOP");
     s = run([{ code: "ACK", data: { command_id: "ESTOP_RESET", status: "RESET" } }], s);
     expect(s.state).toBe("MAPPING");
+  });
+});
+
+describe("kunci henti darurat dan lewati pasien", () => {
+  const brief = { code: "BRIEF", data: { sequence: 1, rotateSequence: 2, items: [{ name: "A", dose: null }] } };
+  const stop = { code: "EMERGENCY_STOP", data: { reason: "WEB", source: "GATEWAY", latched: true } };
+  const reset = { code: "ESTOP_RESET", data: { source: "GATEWAY" } };
+  const goal = (sequence: number) => ({ code: "GOAL_COMPLETE", data: { sequence } });
+
+  it("tombol perawat tidak membuka kunci gateway; reset memulihkan pelayanan dari awal", () => {
+    let s = run([goal(1), brief, { code: "PHASE", data: { sequence: 1, phase: "PRESENTING" } }, stop, { code: ESTOP_CLEAR, data: {} }]);
+    expect(s.state).toBe("EMERGENCY_STOP");
+    expect(s.brief).toBeNull();
+    s = run([reset], s);
+    expect(s.state).toBe("ARRIVED");
+    expect(s.brief).not.toBeNull();
+  });
+  it("denyut gateway menyelaraskan kunci saat siaran terlewat", () => {
+    let s = run([{ code: "ROBOT_PRESENCE", data: { online: true, estop_latched: true } }]);
+    expect(s.state).toBe("EMERGENCY_STOP");
+    s = run([{ code: "ROBOT_PRESENCE", data: { online: true, estop_latched: false } }], s);
+    expect(s.state).toBe("IDLE");
+  });
+  it("robot selesai berputar saat layar merah → kembali ke layar ambil obat", () => {
+    const s = run([goal(1), brief, { code: "PHASE", data: { sequence: 1, phase: "ROTATING" } }, stop, goal(2), reset]);
+    expect(s.state).toBe("WAITING_PICKUP");
+  });
+  it("robot baru tiba saat layar merah → BRIEF tidak hilang", () => {
+    const s = run([stop, goal(1), brief, reset]);
+    expect(s).toMatchObject({ state: "ARRIVED", sequence: 1 });
+    expect(s.brief).not.toBeNull();
+  });
+  it("lewati pasien yang terpotong henti darurat ditahan sampai perawat menekan lagi", () => {
+    let s = run([goal(1), brief, { code: SKIP_STOP, data: { goal: 2, ready: false } }]);
+    expect(s).toMatchObject({ state: "NOT_COLLECTED", brief: null, skip: { goal: 2, ready: false } });
+    s = run([stop, goal(2), reset], s);
+    expect(s).toMatchObject({ state: "NOT_COLLECTED", skip: { goal: 2, ready: true, held: true } });
+  });
+  it("lewat batas waktu: data obat dibuang, jalan keluar tetap ada", () => {
+    const s = run([goal(1), brief, stop]);
+    expect(reduce(s, reset, s.since + RESUME_MAX_MS + 5_000)).toMatchObject({ state: "NOT_COLLECTED", brief: null, skip: { goal: 2, ready: false, held: true } });
+  });
+  it("dipulangkan operator → berjalan, pelayanan di bed berakhir", () => {
+    const s = run([goal(1), brief, { code: "PHASE", data: { sequence: 1, phase: "ROTATING" } }, stop, reset, { code: "ACK", data: { command_id: "INTERRUPT_CONFIRM", status: "RETURNING_HOME" } }]);
+    expect(s).toMatchObject({ state: "MOVING", brief: null, skip: null });
   });
 });

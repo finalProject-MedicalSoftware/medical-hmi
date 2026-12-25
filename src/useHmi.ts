@@ -8,7 +8,10 @@ import { loadTelemetry, reduceTelemetry, saveTelemetry, type Telemetry } from ".
 
 /** Konfigurasi tersimpan (non-rahasia). Token perangkat disimpan terpisah (link/storage.ts). */
 export function loadConfig(): LinkConfig {
-  try { return migrate(JSON.parse(localStorage.getItem(KEY_CONFIG) ?? "{}")); } catch { return migrate({}); }
+  let c: LinkConfig;
+  try { c = migrate(JSON.parse(localStorage.getItem(KEY_CONFIG) ?? "{}")); } catch { c = migrate({}); }
+  // Produksi: mode simulasi tidak ada; konfigurasi lama "sim" dialihkan ke gateway.
+  return !import.meta.env.DEV && c.transport === "sim" ? { ...c, transport: "gateway" } : c;
 }
 const saveConfig = (c: LinkConfig) => { try { localStorage.setItem(KEY_CONFIG, JSON.stringify(c)); } catch { /* abaikan */ } };
 

@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PinPad } from "../settings/PinPad";
 import { loadPrefs } from "../prefs";
 import type { HmiState } from "../states/machine";
@@ -26,9 +26,13 @@ export interface NurseActions {
   skipToSummary: () => void;
   callDoctor?: () => void;
   confirmHandedOver: () => void;
+  /** obat tidak diserahkan: robot membawanya kembali dan lanjut (PICKUP_CONFIRM collected:false) */
+  skipStop: () => void;
 }
 
-export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; actions: NurseActions; onOpenSettings?: () => void }) {
+type Guarded = "overrideIdentity" | "confirmHandedOver" | "skipStop";
+
+export function NurseHotspot({ hmi, actions, onOpenSettings, openRequest = 0 }: { hmi: HmiState; actions: NurseActions; onOpenSettings?: () => void; /** naik 1 = buka panel lewat PIN (tombol di layar gelang tidak cocok) */ openRequest?: number }) {
   const [stage, setStage] = useState<"closed" | "pin" | "open">("closed");
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -45,6 +49,23 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
     taps.current = [...taps.current.filter((t) => now - t < 2000), now];
     if (taps.current.length >= 5) enter();
   };
+  // Tindakan yang menentukan siapa menerima obat SELALU minta PIN, walau PIN Mode Perawat dimatikan.
+  const verified = useRef(false);
+  const pending = useRef<{ action: Guarded; sequence: number | null } | null>(null);
+  useEffect(() => { if (stage === "closed") { verified.current = false; pending.current = null; } }, [stage]);
+  useEffect(() => { if (openRequest > 0) setStage("pin"); }, [openRequest]);
+  const guarded = (action: Guarded) => () => {
+    if (verified.current) { actions[action](); setStage("closed"); return; }
+    pending.current = { action, sequence: hmi.sequence }; setStage("pin");
+  };
+  const onPin = () => {
+    verified.current = true;
+    const p = pending.current;
+    pending.current = null;
+    // Robot bisa berpindah tujuan selama PIN diketik: tindakan untuk pasien lama tidak dijalankan, panel dibuka lagi.
+    if (!p || p.sequence !== hmi.sequence || hmi.state === "EMERGENCY_STOP" || hmi.state === "MOVING") { setStage("open"); return; }
+    actions[p.action](); setStage("closed");
+  };
   const cancel = () => { if (timer.current) clearTimeout(timer.current); timer.current = null; setHolding(false); };
   const prefs = loadPrefs();
   const pin = prefs.pin;
@@ -55,7 +76,7 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
       <div className="nurseHotspot" data-holding={holding ? "" : undefined} aria-label="Mode perawat (tekan tahan 2 detik atau ketuk 5 kali)" onPointerDown={start} onPointerUp={cancel} onPointerCancel={cancel} onContextMenu={(e) => e.preventDefault()}>
         <svg className="nurseRing" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="20" /></svg>
       </div>
-      {stage === "pin" && <div className="nurseOverlay"><PinPad pin={pin} onSuccess={() => setStage("open")} onCancel={() => setStage("closed")} /></div>}
+      {stage === "pin" && <div className="nurseOverlay"><PinPad pin={pin} title="Mode perawat" onSuccess={onPin} onCancel={() => setStage("closed")} /></div>}
       {stage === "open" && (
         <div className="nurseOverlay">
           <motion.div className="nursePanel" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
@@ -76,11 +97,12 @@ export function NurseHotspot({ hmi, actions, onOpenSettings }: { hmi: HmiState; 
             </section>
             <section className="nurseActions">
               {actions.emergencyStop && hmi.state !== "EMERGENCY_STOP" && <button className="estopClear" onClick={act(actions.emergencyStop)}>STOP DARURAT robot</button>}
-              {hmi.state === "EMERGENCY_STOP" && actions.clearEstop && <button className="estopClear" onClick={act(actions.clearEstop)}>Henti darurat sudah ditangani</button>}
-              <button onClick={act(actions.overrideIdentity)} disabled={!hmi.brief?.patient}>Identitas sudah saya cek (lewati scan)</button>
+              {hmi.state === "EMERGENCY_STOP" && actions.clearEstop && <button className="estopClear" disabled={hmi.estopLatched} onClick={act(actions.clearEstop)}>{hmi.estopLatched ? "Menunggu operator melepas henti darurat dari web" : "Henti darurat sudah ditangani"}</button>}
+              <button onClick={guarded("overrideIdentity")} disabled={!hmi.brief?.patient}>Identitas sudah saya cek (lewati scan)</button>
               <button onClick={act(actions.replayAll)} disabled={!hmi.brief}>Ulangi penjelasan dari awal</button>
               {actions.callDoctor && <button onClick={act(actions.callDoctor)}>Telepon perawat (web)</button>}
-              <button onClick={act(actions.confirmHandedOver)} disabled={!(hmi.brief?.rotateSequence ? ["WAITING_PICKUP"] : ["ARRIVED", "PRESENTING", "ROTATING", "WAITING_PICKUP"]).includes(hmi.state)}>Obat sudah saya serahkan (konfirmasi manual)</button>
+              <button onClick={guarded("confirmHandedOver")} disabled={!(hmi.brief?.rotateSequence ? ["WAITING_PICKUP"] : ["ARRIVED", "PRESENTING", "ROTATING", "WAITING_PICKUP"]).includes(hmi.state)}>Obat sudah saya serahkan (konfirmasi manual)</button>
+              <button onClick={guarded("skipStop")} disabled={!(["ARRIVED", "PRESENTING", "ROTATING", "WAITING_PICKUP"].includes(hmi.state) && !!hmi.brief) && !(hmi.state === "NOT_COLLECTED" && !!hmi.skip && (!hmi.skip.ready || !!hmi.skip.held))}>Obat tidak diserahkan, robot lanjut</button>
               <button onClick={act(actions.skipToSummary)} disabled={!hmi.brief || !["ARRIVED", "PRESENTING"].includes(hmi.state)}>Lewati penjelasan (langsung ke QR informasi)</button>
             </section>
           </motion.div>

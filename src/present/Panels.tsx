@@ -10,9 +10,10 @@ import { WristbandScan, type ScanMethod } from "../identity/WristbandScan";
 
 /** Panel interaktif di depan pasien (di atas adegan 3D, di bawah gelembung wajah). Tombol besar ≥ 72 px untuk lansia. */
 
-export function IdentifyPanel({ mrnHash, initials, status, onResult }: {
+export function IdentifyPanel({ mrnHash, initials, status, onResult, onRescan, onCallNurse, onStaff }: {
   mrnHash: string; initials: string; status: "waiting" | "retry" | "blocked" | "ok";
   onResult: (v: "match" | "mismatch", m: ScanMethod) => void;
+  onRescan?: () => void; onCallNurse?: () => void; onStaff?: () => void;
 }) {
   return (
     <motion.div className="hmiPanel identify" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={SPRING.soft}>
@@ -25,6 +26,13 @@ export function IdentifyPanel({ mrnHash, initials, status, onResult }: {
             : status === "retry" ? "Belum cocok. Dekatkan kode QR di gelang ke kamera, pelan-pelan."
             : "Dekatkan kode QR di gelang ke kamera di atas layar."}
         </p>
+        {status === "blocked" && (
+          <div className="identifyActions">
+            {onRescan && <button type="button" onClick={onRescan}>Pindai lagi</button>}
+            {onCallNurse && <button type="button" onClick={onCallNurse}>Telepon perawat</button>}
+            {onStaff && <button type="button" onClick={onStaff}>Khusus perawat (PIN)</button>}
+          </div>
+        )}
         {initials && status !== "blocked" && <p className="muted">Untuk pasien: <b>{initials}</b></p>}
       </div>
     </motion.div>

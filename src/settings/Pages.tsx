@@ -150,7 +150,7 @@ export function CameraPage({ ctx }: P) {
             <div className="nvActions" style={{ marginTop: 10, alignItems: "center" }}>
               <span className="nvSwingLabel">Ayunan</span>
               {Array.from({ length: need }, (_, i) => <span key={i} className="nvSwing" data-on={i < (h?.swings ?? 0) ? "" : undefined} />)}
-              <Btn kind="quiet" icon="hand" onClick={vision.simulateWave}>Simulasikan lambaian</Btn>
+              {import.meta.env.DEV && <Btn kind="quiet" icon="hand" onClick={vision.simulateWave}>Simulasikan lambaian</Btn>}
             </div>
           </Panel>
         </div>
@@ -172,7 +172,7 @@ export function CallPage({ ctx }: P) {
             <Row title="Status panggilan"><span className="nvPill" data-tone={idle ? undefined : "warn"}>{idle ? "Tidak ada panggilan" : call.phase}</span></Row>
           </div>
           <div className="nvActions" style={{ marginTop: 12 }}>
-            <Btn kind="primary" icon="phone" disabled={!idle} onClick={call.simulateIncoming}>Uji: perawat tiruan menelepon</Btn>
+            {import.meta.env.DEV && <Btn kind="primary" icon="phone" disabled={!idle} onClick={call.simulateIncoming}>Uji: perawat tiruan menelepon</Btn>}
             <Btn icon="phone" disabled={!idle} onClick={call.start}>Uji: telepon web perawat</Btn>
           </div>
         </Panel>
