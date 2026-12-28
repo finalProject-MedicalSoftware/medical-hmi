@@ -5,6 +5,7 @@ import { LOW_BATTERY_PCT, STATE_LABELS } from "../states/machine";
 import { ConnectionPage } from "./Connection";
 import { CallPage, CameraPage, DeveloperPage, DiagnosticsPage, SecurityPage, SoundDisplayPage, UsbPage } from "./Pages";
 import { AboutPage, MapPage, RobotPage, TrayPage } from "./RobotPages";
+import { ROBOT_NAME } from "../link/presence";
 import { LINK_LABEL, toneOf } from "./LinkFigure";
 import type { SettingsCtx } from "./context";
 import "./settings.css";
@@ -45,7 +46,9 @@ export function Settings({ ctx, onClose, docked = false, initial }: { ctx: Setti
   });
   const setTab = (t: SectionId) => { setTabState(t); try { localStorage.setItem(KEY, t); } catch { /* abaikan */ } };
   const { info, cfg } = ctx.hmi;
-  const linkTone = cfg.transport === "sim" ? "idle" : toneOf(info.status);
+  const robotOnline = ctx.hmi.robotOnline;
+  const linkTone = cfg.transport === "sim" ? "idle" : info.status === "session" && !robotOnline ? "warn" : toneOf(info.status);
+  const battery = robotOnline || cfg.transport === "sim" ? ctx.hmi.telemetry.battery ?? ctx.hmi.hmi.battery : null; // nilai tersimpan bukan baterai saat ini
   useEffect(() => {
     if (!onClose) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -82,18 +85,17 @@ export function Settings({ ctx, onClose, docked = false, initial }: { ctx: Setti
           <h1 className="nvTitle">Pengaturan</h1>
         </div>
         <div className="nvTopRight">
-          <span className="nvChip" data-state={linkTone} role="status" title="Status sambungan"><span className="nvDot" />{cfg.transport === "sim" ? "Mode simulasi" : LINK_LABEL[info.status]}</span>
-          <span className="nvChip"><Icon name="robot" />{cfg.robotId || `Robot ${EMPTY}`} · {STATE_LABELS[ctx.hmi.hmi.state]}</span>
-          {(() => { const b = ctx.hmi.telemetry.battery ?? ctx.hmi.hmi.battery; return <span className="nvChip" data-state={b === null ? "idle" : b <= LOW_BATTERY_PCT ? "bad" : b <= 40 ? "warn" : "ok"} title="Baterai robot"><Icon name="battery" />{b === null ? EMPTY : `${Math.round(b)}%`}</span>; })()}
+          <span className="nvChip" data-state={linkTone} role="status" title="Status sambungan"><span className="nvDot" />{cfg.transport === "sim" ? "Mode simulasi" : info.status === "session" && !robotOnline ? "Robot belum tersambung" : LINK_LABEL[info.status]}</span>
+          <span className="nvChip"><Icon name="robot" />{ROBOT_NAME} · {robotOnline || cfg.transport === "sim" ? STATE_LABELS[ctx.hmi.hmi.state] : "Tidak aktif"}</span>
+          {(() => { const b = battery; return <span className="nvChip" data-state={b === null ? "idle" : b <= LOW_BATTERY_PCT ? "bad" : b <= 40 ? "warn" : "ok"} title="Baterai robot"><Icon name="battery" />{b === null ? EMPTY : `${Math.round(b)}%`}</span>; })()}
           {onClose && <button type="button" className="nvClose" onClick={onClose}>Tutup <Icon name="close" /></button>}
         </div>
       </header>
       <nav className="nvRail" aria-label="Submenu pengaturan">
         {SECTIONS.map((s, i) => {
           const gapBefore = i > 0 && SECTIONS[i - 1].group !== s.group;
-          const bat = ctx.hmi.telemetry.battery ?? ctx.hmi.hmi.battery;
           const badge = s.id === "connection" && (linkTone === "warn" || linkTone === "bad") ? linkTone : s.id === "sound" && !ctx.voice.clips ? "warn"
-            : s.id === "robot" && bat !== null && bat <= LOW_BATTERY_PCT ? "bad" : null;
+            : s.id === "robot" && battery !== null && battery <= LOW_BATTERY_PCT ? "bad" : null;
           return (
             <span key={s.id} style={{ display: "contents" }}>
               {gapBefore && <span className="nvTabGap" aria-hidden="true" />}

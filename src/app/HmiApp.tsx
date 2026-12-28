@@ -20,6 +20,7 @@ import type { SettingsCtx } from "../settings/context";
 import { KEY_SETUP_DONE, SetupSheet } from "../settings/Setup";
 import { KEY_CONFIG } from "../link/storage";
 import { bootLink, Intro } from "../intro/Intro";
+import { ROBOT_NAME } from "../link/presence";
 import { ackReport, pendingReports, saveReport, type HmiReport } from "../present/report";
 import { PinSetup } from "../settings/PinPad";
 import { GooeyToaster } from "goey-toast";
@@ -286,15 +287,22 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     prevLink.current = now;
     if (was === now || hmi.cfg.transport === "sim") return;
     const id = "link";
-    if (now === "session") notify.success(`Tersambung ke robot ${hmi.cfg.robotId}`, undefined, id);
-    else if (now === "retrying" && was === "session") notify.warning("Sambungan terputus", "Tablet mencoba lagi otomatis.", id);
+    if (now === "retrying" && was === "session") notify.warning("Sambungan terputus", "Tablet mencoba lagi otomatis.", id);
     else if (now === "failed") notify.error("Gagal tersambung", "Periksa Wi-Fi tablet dan alamat, lalu sambung lagi.", id);
     else if (now === "revoked") notify.error("Tablet dicabut", "Pasangkan ulang dengan kode baru dari admin.", id);
     else if (now === "replaced") notify.warning("Sesi diambil alih", "Perangkat lain sekarang memegang sesi tablet ini.", id);
-  }, [hmi.info.status, hmi.cfg.transport, hmi.cfg.robotId]);
+  }, [hmi.info.status, hmi.cfg.transport]);
+  const robotOnline = hmi.robotOnline, inSession = hmi.info.status === "session";
+  useEffect(() => {
+    if (!inSession) return;
+    if (robotOnline) { notify.success(`${ROBOT_NAME} tersambung`, undefined, "link"); return; }
+    // jeda: kabar robot menyusul sesaat setelah sesi gateway terbuka
+    const t = setTimeout(() => notify.warning(`${ROBOT_NAME} belum tersambung`, "Tablet sudah masuk ke server. Nyalakan robot atau periksa internetnya.", "link"), 2000);
+    return () => clearTimeout(t);
+  }, [robotOnline, inSession]);
 
-  // tanda kecil di pojok: sambungan robot masih bermasalah > 5 dtk
-  const linkDown = hmi.cfg.transport !== "sim" && hmi.info.status !== "session";
+  // tanda kecil di pojok: tablet atau robot tidak tersambung > 5 dtk
+  const linkDown = hmi.cfg.transport !== "sim" && !robotOnline;
   const [linkDot, setLinkDot] = useState(false);
   useEffect(() => {
     if (!linkDown) { setLinkDot(false); return; }
@@ -343,8 +351,8 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
       {settingsOpen && !docked && !QA_VISUAL && prefs.pin === DEFAULT_PREFS.pin && CALM.has(hmi.hmi.state) &&
         <PinSetup reject={DEFAULT_PREFS.pin} onDone={(pin) => setPrefs({ pin, pinEnabled: true })} onCancel={() => setSettingsOpen(false)} />}
       {setup && !settingsOpen && <SetupSheet ctx={ctx} onDone={() => setSetup(false)} />}
-      {linkDot && linkDown && !docked && !intro && call.call.phase === "idle" && hmi.hmi.state !== "EMERGENCY_STOP" && <span className="linkDot" role="status">{hmi.info.status === "unpaired" || hmi.info.status === "revoked" ? "Tablet belum dipasangkan" : "Sambungan terputus"}</span>}
-      {intro && <Intro reduced={reducedMotion} link={bootLink(hmi.cfg, hmi.info.status, hmi.instanceId !== null)} onDone={endIntro} />}
+      {linkDot && linkDown && !docked && !intro && call.call.phase === "idle" && hmi.hmi.state !== "EMERGENCY_STOP" && <span className="linkDot" role="status">{hmi.info.status === "unpaired" || hmi.info.status === "revoked" ? "Tablet belum dipasangkan" : inSession ? `${ROBOT_NAME} belum tersambung` : "Sambungan terputus"}</span>}
+      {intro && <Intro reduced={reducedMotion} link={bootLink(hmi.cfg, hmi.info.status, hmi.instanceId !== null, robotOnline)} onDone={endIntro} />}
       <GooeyToaster position="top-center" offset={16} theme="light" preset="smooth" spring={!reducedMotion} sound={false} closeOnEscape={false} visibleToasts={3} duration={4000} />
       <div className="dimmer" style={{ opacity: dimOpacity }} aria-hidden="true" />
     </div>

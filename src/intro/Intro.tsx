@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import type { LinkConfig } from "../link/config";
+import { ROBOT_NAME } from "../link/presence";
 import type { LinkStatus } from "../link/robotLink";
 
 /**
@@ -16,12 +17,11 @@ const OUT_MS = 350;
 export interface BootLink { tone: "ok" | "busy" | "warn"; text: string }
 
 /** Status sambungan untuk layar pembuka. `ready` = identitas perangkat sudah termuat (sambung otomatis sudah dimulai). */
-export function bootLink(cfg: LinkConfig, status: LinkStatus, ready: boolean): BootLink {
+export function bootLink(cfg: LinkConfig, status: LinkStatus, ready: boolean, robotOnline: boolean): BootLink {
   if (cfg.transport === "sim") return { tone: "busy", text: "Mode simulasi" };
-  const robot = cfg.robotId ? `robot ${cfg.robotId}` : "robot";
-  if (status === "session") return { tone: "ok", text: `Tersambung ke ${robot}` };
-  if (!ready || status === "connecting" || status === "open" || status === "pairing") return { tone: "busy", text: `Menyambung ke ${robot}…` };
-  return { tone: "warn", text: "Belum tersambung. Buka Mode Perawat." };
+  if (status === "session") return robotOnline ? { tone: "ok", text: `${ROBOT_NAME} tersambung` } : { tone: "warn", text: `Robot ${ROBOT_NAME} belum menyala atau belum tersambung` };
+  if (!ready || status === "connecting" || status === "open" || status === "pairing") return { tone: "busy", text: `Menyambung ke ${ROBOT_NAME}…` };
+  return { tone: "warn", text: "Tablet belum tersambung. Buka Mode Perawat." };
 }
 
 export function Intro({ reduced, link, onDone }: { reduced: boolean; link: BootLink; onDone: () => void }) {

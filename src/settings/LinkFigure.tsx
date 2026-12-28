@@ -53,6 +53,8 @@ type Part = "tablet" | "gateway" | "robot" | "link";
 export interface LinkFigureProps {
   transport: Transport;
   status: LinkStatus;
+  /** robot terlihat tersambung; sesi gateway saja tidak cukup */
+  robotOnline: boolean;
   paired: boolean;
   /** baris info per bagian untuk readout (sudah disamarkan oleh pemanggil) */
   info: Record<Part, string>;
@@ -62,9 +64,9 @@ export interface LinkFigureProps {
   body?: string;
 }
 
-export function LinkFigure({ transport, status, paired, info, summary, body }: LinkFigureProps) {
+export function LinkFigure({ transport, status, robotOnline, paired, info, summary, body }: LinkFigureProps) {
   const B = useMemo(() => buildBench(640, 292), []);
-  const tone = toneOf(status);
+  const tone = status === "session" && !robotOnline ? "warn" : toneOf(status);
   const reduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
   // tinggi pin: sejajar bila tablet sudah dipasangkan (kecuali dicabut), jatuh bila dicabut, acak bila belum

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon, type IconName } from "../ui/Icon";
+import { ROBOT_NAME } from "../link/presence";
 import { EMPTY } from "../ui/empty";
 import { endpoint, TRANSPORT_LABEL, validate, type LinkConfig, type Transport } from "../link/config";
 import type { LinkInfo } from "../link/robotLink";
@@ -22,7 +23,7 @@ const PAIR_ERRORS: Record<string, string> = {
 interface StatusText { title: string; body: string; icon: IconName }
 
 /** Kalimat status untuk perawat/teknisi: apa yang terjadi dan apa langkah berikutnya. */
-export function describe(info: LinkInfo, cfg: LinkConfig, paired: boolean, secs: number | null): StatusText {
+export function describe(info: LinkInfo, cfg: LinkConfig, paired: boolean, secs: number | null, robotOnline: boolean): StatusText {
   const h = host(endpoint(cfg));
   if (cfg.transport === "sim") return { title: "Mode simulasi", body: "Tablet berjalan tanpa robot. Pilih jalur Gateway untuk uji nyata.", icon: "play" };
   const viaGw = cfg.transport === "gateway";
@@ -30,9 +31,10 @@ export function describe(info: LinkInfo, cfg: LinkConfig, paired: boolean, secs:
     case "off": return { title: "Belum tersambung", body: viaGw && !paired ? "Tablet belum dipasangkan. Masukkan kode 6 digit dari admin." : "Tekan Sambungkan untuk mulai.", icon: "power" };
     case "connecting": return { title: `Menyambung ke ${h}…`, body: viaGw ? "Membuka sambungan ke gateway medical-ws." : `Membuka sambungan ke robot ${cfg.robotId}.`, icon: "refresh" };
     case "open": return { title: "Tersambung, menyiapkan sesi", body: "Gateway menerima sambungan; tablet memperkenalkan diri dengan token perangkat.", icon: "refresh" };
-    case "session": return viaGw
-      ? { title: "Sesi aktif", body: `${cfg.uiId} masuk sebagai ${info.auth === "device" ? "tablet terpasang" : "klien bertoken"}. Frame robot ${cfg.robotId} diteruskan ke layar.`, icon: "check" }
-      : { title: `Tersambung ke robot ${cfg.robotId}`, body: cfg.transport === "usb" ? "Lewat kabel USB (ADB forward)." : `Langsung ke WS lokal robot di ${h}.`, icon: "check" };
+    case "session": return viaGw && !robotOnline
+      ? { title: `Server tersambung, ${ROBOT_NAME} belum`, body: `${cfg.uiId} sudah masuk ke gateway, tetapi robot ${cfg.robotId} belum menyala atau belum terhubung ke internet.`, icon: "alert" }
+      : viaGw ? { title: `${ROBOT_NAME} tersambung`, body: `${cfg.uiId} masuk sebagai ${info.auth === "device" ? "tablet terpasang" : "klien bertoken"}. Frame robot ${cfg.robotId} diteruskan ke layar.`, icon: "check" }
+      : { title: `${ROBOT_NAME} tersambung`, body: cfg.transport === "usb" ? "Lewat kabel USB (ADB forward)." : `Langsung ke WS lokal robot di ${h}.`, icon: "check" };
     case "unpaired": return { title: "Tablet belum dipasangkan", body: "Minta kode 6 digit ke admin, lalu ketik di kartu sebelah.", icon: "key" };
     case "pairing": return { title: "Memasangkan tablet…", body: "Menukar kode dengan token perangkat.", icon: "key" };
     case "duplicate": return { title: "UI ID sedang dipakai perangkat lain", body: `${cfg.uiId} masih dipegang koneksi lain. Mencoba lagi${secs !== null ? ` dalam ${secs} dtk` : ""} (percobaan ${info.attempt ?? 1}).`, icon: "swap" };
@@ -98,8 +100,9 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
   const [deadline, setDeadline] = useState<number | null>(null);
   useEffect(() => { setDeadline(info.retryInMs ? Date.now() + info.retryInMs : null); }, [info]);
   const secs = useCountdown(deadline);
-  const tone: Tone = cfg.transport === "sim" ? "idle" : toneOf(info.status);
-  const text = describe(info, cfg, paired, secs);
+  const waitingRobot = info.status === "session" && !hmi.robotOnline;
+  const tone: Tone = cfg.transport === "sim" ? "idle" : waitingRobot ? "warn" : toneOf(info.status);
+  const text = describe(info, cfg, paired, secs, hmi.robotOnline);
   const problems = validate(draft);
   const dirty = JSON.stringify(draft) !== JSON.stringify(cfg);
   const viaGw = cfg.transport === "gateway";
@@ -136,13 +139,14 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
   const figInfo = useMemo(() => ({
     tablet: `Tablet ${cfg.uiId || EMPTY} · instance ${hmi.instanceId ? hmi.instanceId.slice(0, 8) : "…"} · token ${paired ? "tersimpan" : "belum ada"}`,
     gateway: viaGw ? `Gateway medical-ws · ${host(cfg.gatewayUrl)} · ${info.status === "session" ? `sesi ${info.auth ?? "aktif"}` : text.title.toLowerCase()}` : "Gateway dilewati pada jalur ini",
-    robot: `Robot ${cfg.robotId || EMPTY} · ${ctx.hmi.hmi.battery !== null ? `baterai ${ctx.hmi.hmi.battery}%` : "baterai belum dilaporkan"}`,
+    robot: `Robot ${ROBOT_NAME} (${cfg.robotId || EMPTY}) · ${cfg.transport !== "sim" && !hmi.robotOnline ? "belum tersambung" : ctx.hmi.hmi.battery !== null ? `baterai ${ctx.hmi.hmi.battery}%` : "baterai belum dilaporkan"}`,
     link: `${TRANSPORT_LABEL[cfg.transport]} · ${endpoint(cfg) || "alamat belum diisi"}`,
-  }), [cfg, hmi.instanceId, paired, viaGw, info, text.title, ctx.hmi.hmi.battery]);
+  }), [cfg, hmi.instanceId, paired, viaGw, info, text.title, ctx.hmi.hmi.battery, hmi.robotOnline]);
 
   const needsPairEarly = viaGw && (!paired || info.status === "unpaired" || info.status === "revoked" || (info.status === "error" && (info.detail === "UNAUTHORIZED" || info.detail === "INVALID_SI")));
   const action: { title: string; body: string } = cfg.transport === "sim" ? { title: "Tidak ada yang perlu disambungkan", body: "Mode simulasi berjalan tanpa robot. Pilih jalur di bawah untuk uji nyata." }
     : needsPairEarly ? { title: "Pasangkan tablet ini", body: `Admin membuat kode 6 digit untuk ${cfg.uiId || "UI ID ini"}; ketik di sini atau pindai QR-nya. Tablet menyimpan kuncinya sendiri dan masuk otomatis setiap menyala.` }
+    : waitingRobot ? { title: `Nyalakan ${ROBOT_NAME}`, body: "Tablet tidak perlu diatur lagi. Status berubah sendiri begitu robot menyala dan terhubung ke internet." }
     : info.status === "session" ? { title: "Siap melayani", body: "Tidak perlu tindakan. Tablet menyambung ulang sendiri bila Wi-Fi putus." }
     : info.status === "duplicate" ? { title: "Tunggu, atau ambil alih", body: "Tablet mencoba lagi bertahap, 3 sampai 30 detik." }
     : info.status === "replaced" ? { title: "Sambung lagi bila perlu", body: "Tablet tidak menyambung ulang sendiri agar dua perangkat tidak saling merebut sesi." }
@@ -154,7 +158,7 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
     <div className="nvPage">
       <div className="nvCols">
         <div className="nvCol">
-          <LinkFigure transport={cfg.transport} status={cfg.transport === "sim" ? "off" : info.status} paired={paired} info={figInfo} summary={text.title} body={text.body} />
+          <LinkFigure transport={cfg.transport} status={cfg.transport === "sim" ? "off" : info.status} robotOnline={hmi.robotOnline} paired={paired} info={figInfo} summary={text.title} body={text.body} />
           <Panel title="Pilih jalur" desc="Cara tablet menjangkau robot. Perubahan berlaku setelah disimpan.">
             <div className="nvChoices" role="radiogroup" aria-label="Jalur sambungan">
               {TRANSPORTS.map((t) => (
@@ -208,7 +212,7 @@ export function ConnectionPage({ ctx }: { ctx: SettingsCtx }) {
               <div><h3>{action.title}</h3><p>{action.body}</p></div>
             </div>
             <div className="nvFacts">
-              <div className="nvFact"><span>Robot</span><b>{cfg.robotId || EMPTY}</b></div>
+              <div className="nvFact"><span>Robot</span><b>{ROBOT_NAME} ({cfg.robotId || EMPTY})</b></div>
               <div className="nvFact"><span>UI</span><b>{cfg.uiId || EMPTY}</b></div>
               <div className="nvFact"><span>{viaGw ? "Token perangkat" : "Jalur"}</span><b>{viaGw ? (paired ? "Tersimpan" : "Belum ada") : cfg.transport.toUpperCase()}</b></div>
             </div>

@@ -1,3 +1,4 @@
+import { ROBOT_NAME } from "../link/presence";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { EMPTY } from "../ui/empty";
@@ -48,6 +49,7 @@ export function RobotPage({ ctx }: P) {
   const s = hmi.hmi, t = hmi.telemetry;
   const now = useNow();
   const pct = t.battery ?? s.battery;
+  const live = hmi.robotOnline || hmi.cfg.transport === "sim";
   return (
     <div className="nvPage">
       <div className="nvCols">
@@ -60,6 +62,7 @@ export function RobotPage({ ctx }: P) {
               <dt>Diperbarui</dt><dd>{AGO(t.batteryAt, now)}</dd>
               <dt>Batas rendah</dt><dd className="num">{LOW_BATTERY_PCT}% (layar "Baterai rendah")</dd>
             </dl>
+            {pct !== null && !live && <Note icon="info">Nilai terakhir yang tersimpan. {ROBOT_NAME} sedang tidak tersambung.</Note>}
             {pct === null && <Note icon="info">Robot belum mengirim data baterai. Robot asli mengirim tiap ±60 detik.</Note>}
           </Panel>
           <Panel icon="activity" title="Kesiapan sistem" desc="Hasil cek diagnostic_node robot saat menyala atau restart.">
@@ -84,8 +87,8 @@ export function RobotPage({ ctx }: P) {
         <div className="nvCol">
           <Panel icon="robot" title="Status robot">
             <dl className="nvKV">
-              <dt>Robot</dt><dd className="mono">{hmi.cfg.robotId || EMPTY}</dd>
-              <dt>Keadaan</dt><dd>{STATE_LABELS[s.state]}</dd>
+              <dt>Robot</dt><dd>{ROBOT_NAME}</dd>
+              <dt>Keadaan</dt><dd>{live ? STATE_LABELS[s.state] : "Belum tersambung"}</dd>
               <dt>Mode</dt><dd>{MODE_LABEL(t.mode)}</dd>
               <dt>Tujuan</dt><dd className="num">{s.sequence ?? EMPTY}</dd>
               <dt>Galat</dt><dd>{s.error ?? "tidak ada"}</dd>

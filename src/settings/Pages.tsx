@@ -11,6 +11,7 @@ import { useNight } from "../theme";
 import { CUE_LABEL, CUES, type Cue } from "../audio/sfx";
 import { TRANSPORT_LABEL, endpoint } from "../link/config";
 import { Btn, ConfirmBtn, Field, Note, Panel, Range, Row, Seg, Switch } from "./controls";
+import { ROBOT_NAME } from "../link/presence";
 import { LINK_LABEL, toneOf } from "./LinkFigure";
 import type { SettingsCtx } from "./context";
 
@@ -34,7 +35,7 @@ export function UsbPage({ ctx }: P) {
             </Row>
           </div>
         </Panel>
-        <Panel title="Menyiapkan di robot" desc="Langkah ini disesuaikan saat konfigurasi robot (belum diuji di TFRB5).">
+        <Panel title="Menyiapkan di robot" desc="Langkah ini disesuaikan saat konfigurasi robot (belum diuji di robot).">
           <ol className="nvSteps">
             <li>Aktifkan <b>USB debugging</b> di tablet, sambungkan kabel ke komputer robot.</li>
             <li>Di komputer robot jalankan <code>adb reverse tcp:{port} tcp:8765</code>, sehingga port {port} tablet menuju nevo_ws_bridge robot.</li>
@@ -268,6 +269,7 @@ export function DiagnosticsPage({ ctx }: P) {
         <div className="nvCol">
           <Panel title="Robot" desc="Keadaan yang dibaca dari frame robot.">
             <dl className="nvKV">
+              <dt>Robot</dt><dd>{ROBOT_NAME} ({hmi.cfg.robotId || EMPTY}) · {hmi.robotOnline ? "tersambung" : "belum tersambung"}</dd>
               <dt>Keadaan</dt><dd>{STATE_LABELS[s.state]}</dd>
               <dt>Tujuan</dt><dd className="num">{s.sequence ?? EMPTY}</dd>
               <dt>Baterai</dt><dd className="num">{s.battery !== null ? `${s.battery}%` : EMPTY}</dd>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { initial, reduce, tick, type HmiState } from "./states/machine";
 import { RobotLink, type LinkInfo, type LinkNotice, type SocketFactory, type SocketLike } from "./link/robotLink";
 import { migrate, type LinkConfig } from "./link/config";
+import { isRobotOnline, PRESENCE_TTL_MS, robotSeen } from "./link/presence";
 import { KEY_CONFIG, loadDeviceToken, loadInstanceId, saveDeviceToken } from "./link/storage";
 import { isNative } from "./native";
 import { loadTelemetry, reduceTelemetry, saveTelemetry, type Telemetry } from "./link/telemetry";
@@ -40,6 +41,7 @@ export function useHmi({ autoConnect = true, override = null }: { autoConnect?: 
   const [hmi, setHmi] = useState<HmiState>(() => initial(Date.now()));
   const [cfg, setCfgState] = useState<LinkConfig>(() => override ?? loadConfig());
   const [info, setInfo] = useState<LinkInfo>({ status: "off" });
+  const [robotSeenAt, setRobotSeenAt] = useState<number | null>(null);
   const [paired, setPaired] = useState(false);
   const [instanceId, setInstanceId] = useState<string | null>(null);
   const [log, setLog] = useState<FrameLogLine[]>([]);
@@ -72,6 +74,14 @@ export function useHmi({ autoConnect = true, override = null }: { autoConnect?: 
     return () => clearInterval(id);
   }, []);
 
+  // denyut gateway berhenti datang = robot dianggap tidak tersambung
+  useEffect(() => {
+    if (robotSeenAt === null) return;
+    const id = setTimeout(() => setRobotSeenAt(null), PRESENCE_TTL_MS);
+    return () => clearTimeout(id);
+  }, [robotSeenAt]);
+  const robotOnline = isRobotOnline(cfg.transport, info.status, robotSeenAt, robotSeenAt ?? 0);
+
   const disconnect = useCallback(() => { link.current?.close(); link.current = null; linkCfg.current = ""; }, []);
 
   const build = useCallback((c: LinkConfig) => {
@@ -83,8 +93,8 @@ export function useHmi({ autoConnect = true, override = null }: { autoConnect?: 
       saveToken: (t) => { id.token = t; setPaired(!!t); void saveDeviceToken(t); },
       createSocket: socketFactory,
     }, {
-      onFrame: (f) => { addLog("in", f.code, summarize(f.data)); inject(f); },
-      onInfo: (i) => { setInfo(i); if (i.status !== "connecting") addLog("info", i.status, i.detail ?? ""); },
+      onFrame: (f) => { addLog("in", f.code, summarize(f.data)); setRobotSeenAt((at) => robotSeen(at, f, c.robotId, Date.now())); inject(f); },
+      onInfo: (i) => { setInfo(i); if (i.status !== "session") setRobotSeenAt(null); if (i.status !== "connecting") addLog("info", i.status, i.detail ?? ""); },
       onNotice: (n) => { addLog("in", n.code, summarize(n.data)); noticeListeners.current.forEach((fn) => fn(n)); },
     });
   }, [addLog, inject]);
@@ -144,7 +154,7 @@ export function useHmi({ autoConnect = true, override = null }: { autoConnect?: 
     return ok;
   }, [addLog]);
 
-  return { hmi, cfg, setCfg, info, paired, instanceId, log, telemetry, inject, subscribe, onNotice, connect, disconnect, pair, unpair, takeover, send };
+  return { hmi, cfg, setCfg, info, robotOnline, paired, instanceId, log, telemetry, inject, subscribe, onNotice, connect, disconnect, pair, unpair, takeover, send };
 }
 
 export type HmiApi = ReturnType<typeof useHmi>;
