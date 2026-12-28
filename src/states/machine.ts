@@ -52,8 +52,10 @@ export interface HmiState {
   /** Pelayanan pasien yang terpotong henti darurat; tidak ditampilkan, dipulihkan setelah kunci dilepas. */
   resume: { state: RobotState; brief: Brief | null; sequence: number | null; skip: HmiState["skip"]; at: number } | null;
   /** Pasien dilewati perawat: `goal` = nomor goal robot yang harus dilepas, `ready` = robot sudah menunggu di goal itu,
-   *  `held` = terpotong henti darurat, tunggu perawat menekan lagi. */
-  skip: { goal: number; ready: boolean; held?: boolean } | null;
+   *  `held` = terpotong henti darurat atau tablet baru menyala lagi, tunggu perawat menekan lagi. */
+  skip: { goal: number; ready: boolean; held?: boolean; missionId?: string } | null;
+  /** Misi yang baru dilepas tablet ini: catatan gateway yang tertinggal tidak boleh menampilkan obatnya lagi. */
+  released: { missionId: string; at: number } | null;
 }
 
 /** Satu tujuan dalam manifest: `sequence` sama dengan nomor GOAL_COMPLETE saat robot tiba. */
@@ -146,7 +148,7 @@ const PHASES = new Set<RobotState>(["IDLE", "ARRIVED", "PRESENTING", "IN_CALL", 
 const BUSY = new Set<RobotState>(["TASK_RECEIVED", "MOVING", "ARRIVED", "PRESENTING", "IN_CALL", "ROTATING", "WAITING_PICKUP", "STUCK"]);
 
 export function initial(now: number): HmiState {
-  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null, init: null, error: null, mapping: null, route: null, estopLatched: false, resume: null, skip: null };
+  return { state: "IDLE", since: now, lastTaskAt: now, battery: null, sequence: null, brief: null, init: null, error: null, mapping: null, route: null, estopLatched: false, resume: null, skip: null, released: null };
 }
 
 /** Rute dibuang saat robot kembali diam/tidur/mulai ulang: tidak boleh bocor ke misi berikutnya. */
@@ -176,12 +178,14 @@ const RESUME_AS: Partial<Record<RobotState, RobotState>> = {
 };
 /** Setelah selama ini, keadaan di samping pasien dianggap sudah berubah: jangan tampilkan lagi obatnya. */
 export const RESUME_MAX_MS = 30 * 60_000;
+/** Lama catatan gateway untuk misi yang baru dilepas diabaikan: jeda "Terima kasih" + pengiriman ulang PICKUP_CONFIRM (3 menit). */
+export const RELEASED_GRACE_MS = 200_000;
 
 function enterEstop(s: HmiState, now: number, reason: string | null, latched: boolean): HmiState {
   if (s.state === "EMERGENCY_STOP") return { ...s, error: reason ?? s.error, estopLatched: latched || s.estopLatched };
   const back = s.skip ? "NOT_COLLECTED" : RESUME_AS[s.state];
   const resume = back ? { state: back, brief: s.brief, sequence: s.sequence, skip: s.skip, at: now } : null;
-  return to(s, "EMERGENCY_STOP", now, { error: reason, estopLatched: latched, resume, skip: null });
+  return to(s, "EMERGENCY_STOP", now, { error: reason, estopLatched: latched, resume, skip: null, ...(resume ? { released: null } : {}) });
 }
 
 /** Robot bisa saja baru sampai/selesai berputar saat STOP ditekan: layar tetap merah, tetapi posisinya dicatat. */
@@ -190,7 +194,17 @@ function trackDuringEstop(s: HmiState, code: string, d: Record<string, unknown>,
   if (code === "ACK" && d.command_id === "INTERRUPT_CONFIRM" && d.status === "RETURNING_HOME") return { ...s, resume: null };
   if (code === "BRIEF" && r) {
     const brief = parseBrief(d);
-    return brief ? { ...s, resume: { ...r, brief, sequence: brief.sequence } } : s;
+    return brief && !sameMission(brief, r.brief) ? { ...s, resume: { ...r, brief, sequence: brief.sequence } } : s;
+  }
+  if (code === "HMI_RESUME") {
+    if (d.phase === "MOVING" || justReleased(s, d, now)) return s;
+    const p = fromGateway(d);
+    if (!p) return s;
+    if (r && typeof d.missionId === "string" && d.missionId === (r.brief?.missionId ?? r.skip?.missionId)) {
+      if (r.skip) return d.phase === "WAITING_PICKUP" ? { ...s, resume: { ...r, skip: { ...r.skip, ready: true } } } : s;
+      return ahead(r.state, d.phase) ? { ...s, resume: { ...r, state: d.phase as RobotState } } : s;
+    }
+    return { ...s, resume: { ...p, at: now } };
   }
   if (code !== "GOAL_COMPLETE" || typeof d.sequence !== "number" || d.sequence < 1) return s;
   if (r?.skip && d.sequence === r.skip.goal) return { ...s, resume: { ...r, skip: { ...r.skip, ready: true } } };
@@ -208,7 +222,40 @@ function exitEstop(s: HmiState, now: number): HmiState {
   // Terlalu lama: data obat dibuang, tetapi robot masih menunggu di bed, jadi perawat tetap punya jalan keluar.
   const rotate = r.brief?.rotateSequence;
   const goal = rotate ?? r.sequence ?? 1;
-  return to(s, "NOT_COLLECTED", now, { ...done, sequence: r.sequence, skip: { goal, ready: !rotate || r.state === "WAITING_PICKUP", held: true } });
+  return to(s, "NOT_COLLECTED", now, { ...done, sequence: r.sequence, skip: { goal, ready: !rotate || r.state === "WAITING_PICKUP", held: true, missionId: r.brief?.missionId } });
+}
+
+const sameMission = (a: Brief, b: Brief | null | undefined) => !!a.missionId && a.missionId === b?.missionId;
+const justReleased = (s: HmiState, d: Record<string, unknown>, now: number) =>
+  !!s.released && s.released.missionId === d.missionId && now - s.released.at < RELEASED_GRACE_MS;
+const BEDSIDE_RANK: Partial<Record<string, number>> = { ARRIVED: 0, PRESENTING: 0, IN_CALL: 0, ROTATING: 1, WAITING_PICKUP: 2 };
+/** Fase di samping pasien hanya boleh maju: catatan gateway bisa lebih lama daripada layar ini. */
+const ahead = (from: string, phase: unknown) => {
+  const a = BEDSIDE_RANK[from], b = typeof phase === "string" ? BEDSIDE_RANK[phase] : undefined;
+  return a !== undefined && b !== undefined && b > a;
+};
+
+/** Catatan gateway → layar. Tanpa data obat atau fase tidak pasti = "Menunggu perawat": robot hanya dilepas oleh perawat. */
+function fromGateway(d: Record<string, unknown>): Pick<HmiState, "brief" | "sequence" | "skip"> & { state: RobotState } | null {
+  const sequence = num(d.sequence);
+  if (sequence === null) return null;
+  const rotate = num(d.rotateSequence);
+  const brief = d.held === true ? null : parseBrief(d.brief);
+  if (brief && (d.phase === "ARRIVED" || d.phase === "ROTATING" || d.phase === "WAITING_PICKUP")) return { state: d.phase, brief, sequence, skip: null };
+  const missionId = typeof d.missionId === "string" ? d.missionId : undefined;
+  return { state: "NOT_COLLECTED", brief: null, sequence, skip: { goal: rotate ?? sequence, ready: rotate === null || d.phase === "WAITING_PICKUP", held: true, missionId } };
+}
+
+/** HMI_RESUME: tablet baru tersambung (menyala ulang, termuat ulang, atau link sempat putus) dan robot masih bertugas. */
+function resumeFromGateway(s: HmiState, d: Record<string, unknown>, now: number): HmiState {
+  if (d.phase === "MOVING") return s.state === "IDLE" || s.state === "SLEEPING" ? to(s, "MOVING", now, { sequence: num(d.sequence), lastTaskAt: now }) : s;
+  if (justReleased(s, d, now)) return s;
+  if (typeof d.missionId === "string" && d.missionId === (s.brief?.missionId ?? s.skip?.missionId)) {
+    if (s.skip) return d.phase === "WAITING_PICKUP" && !s.skip.ready ? { ...s, skip: { ...s.skip, ready: true } } : s;
+    return ahead(s.state, d.phase) ? to(s, d.phase as RobotState, now, { lastTaskAt: now }) : s;
+  }
+  const p = fromGateway(d);
+  return p ? to(s, p.state, now, { brief: p.brief, sequence: p.sequence, skip: p.skip, lastTaskAt: now }) : s;
 }
 
 function to(s: HmiState, state: RobotState, now: number, patch: Partial<HmiState> = {}): HmiState {
@@ -302,21 +349,27 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
       if (next.skip && d.sequence === next.skip.goal) next = { ...next, skip: { ...next.skip, ready: true } };
       else if (typeof d.sequence === "number" && d.sequence === next.brief?.rotateSequence) {
         if (next.state === "ROTATING") next = to(next, "WAITING_PICKUP", now, { lastTaskAt: now });
-      } else if (typeof d.sequence === "number" && d.sequence >= 1) next = to(next, "ARRIVED", now, { sequence: d.sequence, lastTaskAt: now, skip: null });
+      } else if (typeof d.sequence === "number" && d.sequence >= 1) {
+        // Tiba di bed lain: obat pasien sebelumnya tidak boleh tampil selama BRIEF baru belum datang.
+        const b = next.brief;
+        const mine = b && d.sequence === (b.rotateSequence ? b.rotateSequence - 1 : b.sequence);
+        next = to(next, "ARRIVED", now, { sequence: d.sequence, lastTaskAt: now, skip: null, ...(mine ? {} : { brief: null }) });
+      }
       break;
     case "PHASE":
       if (typeof d.phase === "string" && PHASES.has(d.phase as RobotState)) {
         next = to(next, d.phase as RobotState, now, {
           lastTaskAt: now, ...(typeof d.sequence === "number" ? { sequence: d.sequence } : {}),
+          ...(d.phase === "COLLECTED" && next.brief?.missionId ? { released: { missionId: next.brief.missionId, at: now } } : {}),
         });
       }
       break;
     case SKIP_STOP:
       // tanpa nama/obat di layar: orang yang salah tidak boleh diarahkan ke tempat obat
-      next = to(next, "NOT_COLLECTED", now, { brief: null, lastTaskAt: now, skip: typeof d.goal === "number" ? { goal: d.goal, ready: d.ready === true } : null });
+      next = to(next, "NOT_COLLECTED", now, { brief: null, lastTaskAt: now, skip: typeof d.goal === "number" ? { goal: d.goal, ready: d.ready === true, missionId: next.brief?.missionId ?? next.skip?.missionId } : null });
       break;
     case SKIP_DONE:
-      next = { ...next, skip: null, since: now };
+      next = { ...next, skip: null, since: now, ...(next.skip?.missionId ? { released: { missionId: next.skip.missionId, at: now } } : {}) };
       break;
     case "ROUTE": {
       // backend → gateway → tablet hasil pairing: ruangan tujuan tiap urutan (ditampilkan saat MOVING)
@@ -326,9 +379,13 @@ export function reduce(s: HmiState, frame: unknown, now: number): HmiState {
     }
     case "BRIEF": {
       const brief = parseBrief(d);
-      if (brief) next = { ...next, brief, sequence: brief.sequence };
+      // BRIEF misi yang sama dikirim ulang: objek lama dipertahankan agar penjelasan dan scan gelang tidak mulai dari awal
+      if (brief && !sameMission(brief, next.brief)) next = { ...next, brief, sequence: brief.sequence };
       break;
     }
+    case "HMI_RESUME":
+      next = resumeFromGateway(next, d, now);
+      break;
     case "INIT": {
       // nevo_diagnostic_node: INITIALIZING → layar persiapan; READY → siap; FAILED → galat dengan alasan.
       const init = parseInit(d, next.init, now);

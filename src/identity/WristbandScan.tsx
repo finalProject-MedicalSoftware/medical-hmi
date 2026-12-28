@@ -21,7 +21,8 @@ export function WristbandScan({ mrnHash, active, onResult }: Props) {
 
   const handle = (raw: string, method: ScanMethod) => {
     const now = Date.now();
-    if (raw === lastRaw.current.raw && now - lastRaw.current.at < 2500) return; // kode sama terbaca berulang
+    // gelang yang terus ditahan di depan kamera dihitung satu percobaan: jeda diukur dari pembacaan terakhir
+    if (raw === lastRaw.current.raw && now - lastRaw.current.at < 2500) { lastRaw.current.at = now; return; }
     lastRaw.current = { raw, at: now };
     const v = verifyScan(raw, mrnHash);
     if (v !== "unreadable") cb.current(v, method);

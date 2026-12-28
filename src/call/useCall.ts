@@ -28,6 +28,8 @@ interface Deps {
 
 /** Panggilan dari tablet yang tidak diangkat dalam waktu ini berakhir sendiri (mis. web belum mendukung, tanpa jaringan). */
 export const OUTGOING_TIMEOUT_MS = 20_000;
+/** Server menutup panggilan yang tidak tersambung setelah 45 dtk; batas ini berlaku bila kabar itu tidak sampai. */
+export const CONNECTING_TIMEOUT_MS = 60_000;
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
@@ -70,6 +72,7 @@ export function useCall({ send, inject, subscribe, settings, note }: Deps) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg === "INSECURE_CONTEXT" ? "Mikrofon butuh HTTPS atau localhost." : "Mikrofon tidak dapat dipakai. Periksa izin.");
       dispatch({ type: "failed", reason: "MEDIA_ERROR" });
+      signalOut("CALL_END", { call_id: callId, reason: "MEDIA_ERROR" }); // perawat tidak menunggu sampai batas waktu
       return null;
     }
     return s;
@@ -95,6 +98,10 @@ export function useCall({ send, inject, subscribe, settings, note }: Deps) {
     if (call.phase === "outgoing") {
       // tanpa ini layar "Memanggil" (dan penjelasan obat yang dijeda) tertahan selamanya bila tidak ada yang mengangkat
       const t = setTimeout(() => dispatch({ type: "failed", reason: "NO_ANSWER" }), OUTGOING_TIMEOUT_MS);
+      return () => clearTimeout(t);
+    }
+    if (call.phase === "connecting") {
+      const t = setTimeout(() => dispatch({ type: "failed", reason: "TIMEOUT" }), CONNECTING_TIMEOUT_MS);
       return () => clearTimeout(t);
     }
     if (call.phase === "ended") {

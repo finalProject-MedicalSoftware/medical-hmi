@@ -11,7 +11,7 @@ import { useCall, loadCallSettings, saveCallSettings, type CallSettings } from "
 import { DEMO_STEPS, MAPPING_DEMO_STEPS, SAMPLE_BRIEF, SAMPLE_MRN } from "../sim/demo";
 import { CATALOG, buildBrief, defaultPick, type Pick } from "../sim/catalog";
 import { STATE_FRAMES } from "../sim/stateFrames";
-import { usePrefs } from "../prefs";
+import { DEFAULT_PREFS, usePrefs } from "../prefs";
 import { useVoice } from "../audio/useVoice";
 import { commandCue, playSfx, preloadSfx, STATE_CUE, type Cue } from "../audio/sfx";
 import { keepScreenOn, setDeviceBrightness } from "../native";
@@ -20,6 +20,8 @@ import type { SettingsCtx } from "../settings/context";
 import { KEY_SETUP_DONE, SetupSheet } from "../settings/Setup";
 import { KEY_CONFIG } from "../link/storage";
 import { bootLink, Intro } from "../intro/Intro";
+import { ackReport, pendingReports, saveReport, type HmiReport } from "../present/report";
+import { PinSetup } from "../settings/PinPad";
 import { GooeyToaster } from "goey-toast";
 import "goey-toast/styles.css";
 import { notify, setNotifyGate } from "../ui/notify";
@@ -103,10 +105,20 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
 
   // permintaan bantuan terakhir: dikirim ulang saat sambungan pulih agar web tidak ketinggalan
   const attentionRef = useRef<Record<string, unknown> | null>(null);
+  // laporan hanya dikenal gateway; pada jalur lokal/USB disimpan sampai tablet tersambung ke gateway
+  const gatewayRef = useRef(false);
+  gatewayRef.current = hmi.cfg.transport === "gateway" && hmi.info.status === "session";
   const resendRef = useRef(new Map<string, ReturnType<typeof setInterval>>());
   const sfxRef = useRef((_c: Cue | null) => {});
   const onSend = useCallback((code: string, data: Record<string, unknown> = {}) => {
     sfxRef.current(commandCue(code));
+    // Laporan disimpan dulu di tablet; dikirim ulang sampai backend menyimpannya. Hasil demo tidak dicatat.
+    if (code === "HMI_REPORT") {
+      if (demoRef.current) return;
+      saveReport(data as unknown as HmiReport);
+      if (gatewayRef.current) send(code, data);
+      return;
+    }
     // Selama demo, frame robot dibuat lokal: perintah HMI (PRESENT_DONE, PICKUP_CONFIRM, laporan) TIDAK dikirim ke
     // robot/gateway walau tersambung. Dulu PRESENT_DONE terkirim ke gateway, robot simulasi tidak jalan, dan layar
     // tertahan di "Sudah jelas? Terima kasih"; sekaligus mencegah demo memutar robot sungguhan.
@@ -175,6 +187,17 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     const a = attentionRef.current;
     if (hmi.info.status !== "session" || !a) return;
     if (send("HMI_ATTENTION", a) && a.active === false) attentionRef.current = null;
+  }, [hmi.info.status, send]);
+  const { onNotice } = hmi;
+  useEffect(() => onNotice((n) => {
+    if (n.code === "HMI_REPORT_ACK" && typeof n.data.missionId === "string" && typeof n.data.revision === "number") ackReport(n.data.missionId, n.data.revision);
+  }), [onNotice]);
+  useEffect(() => {
+    if (hmi.info.status !== "session") return;
+    const flush = () => { if (gatewayRef.current) pendingReports().slice(0, 10).forEach((r) => send("HMI_REPORT", { ...r })); };
+    flush();
+    const id = setInterval(flush, 60_000);
+    return () => clearInterval(id);
   }, [hmi.info.status, send]);
   // Kiosk tanpa penjaga: setelah percobaan otomatis habis, coba lagi tiap menit.
   const reconnect = useRef(hmi.connect);
@@ -305,7 +328,7 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
   const stageEl = (
     <div className="stage" onPointerMove={onPointer} onPointerLeave={() => setGaze(undefined)}>
       <Stage hmi={hmi.hmi} mode={mode} voice={voice} waves={vision.waves + fakeWaves} paused={call.call.phase !== "idle"}
-        onCallRequest={() => void call.start()} blinkEverySec={prefs.blinkEverySec} gaze={visionOn ? vision.gaze : gaze} reduced={reducedMotion}
+        linked={hmi.cfg.transport !== "sim" && hmi.info.status === "session"} rescanPickup={prefs.rescanPickup} autoReturn={prefs.autoReturn} blinkEverySec={prefs.blinkEverySec} gaze={visionOn ? vision.gaze : gaze} reduced={reducedMotion}
         timeOfDay={QA_TOD ?? prefs.timeOfDay} override={faceOverride} onSend={onSend} onScanWait={onScanWait} onCue={sfx}
         onOpenSettings={docked ? undefined : () => setSettingsOpen(true)} onLocalFrame={(f) => inject(f)} />
       <CallOverlay reduced={reducedMotion} mode={mode} volume={(prefs.volume / 100) * (prefs.voiceVolume / 100)} call={call.call} local={call.local} remote={call.remote} error={call.error} />
@@ -316,6 +339,9 @@ export function HmiApp({ reducedMotion }: { reducedMotion: boolean }) {
     <div className={docked ? "sim simDocked" : "kioskWrap"}>
       {stageEl}
       {docked ? <div className="simSettings"><Settings ctx={ctx} docked initial={(params.get("settings") || undefined) as SectionId | undefined} /></div> : settingsOpen && <Settings ctx={ctx} initial={(params.get("settings") || undefined) as SectionId | undefined} onClose={() => setSettingsOpen(false)} />}
+      {/* PIN bawaan diketahui umum: diganti saat petugas membuka Pengaturan dan robot sedang tidak melayani pasien */}
+      {settingsOpen && !docked && !QA_VISUAL && prefs.pin === DEFAULT_PREFS.pin && CALM.has(hmi.hmi.state) &&
+        <PinSetup reject={DEFAULT_PREFS.pin} onDone={(pin) => setPrefs({ pin, pinEnabled: true })} onCancel={() => setSettingsOpen(false)} />}
       {setup && !settingsOpen && <SetupSheet ctx={ctx} onDone={() => setSetup(false)} />}
       {linkDot && linkDown && !docked && !intro && call.call.phase === "idle" && hmi.hmi.state !== "EMERGENCY_STOP" && <span className="linkDot" role="status">{hmi.info.status === "unpaired" || hmi.info.status === "revoked" ? "Tablet belum dipasangkan" : "Sambungan terputus"}</span>}
       {intro && <Intro reduced={reducedMotion} link={bootLink(hmi.cfg, hmi.info.status, hmi.instanceId !== null)} onDone={endIntro} />}

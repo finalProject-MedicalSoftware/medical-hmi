@@ -280,3 +280,38 @@ describe("kunci henti darurat dan lewati pasien", () => {
     expect(s).toMatchObject({ state: "MOVING", brief: null, skip: null });
   });
 });
+
+describe("pemulihan tablet dari catatan gateway (HMI_RESUME)", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+  const data = { missionId: ID, sequence: 1, rotateSequence: 2, items: [{ name: "A", dose: null }] };
+  const brief = { code: "BRIEF", data };
+  const goal = (sequence: number) => ({ code: "GOAL_COMPLETE", data: { sequence } });
+  const resume = (phase: string, patch = {}) => ({ code: "HMI_RESUME", data: { missionId: ID, sequence: 1, rotateSequence: 2, phase, held: false, skipped: false, brief: data, ...patch } });
+
+  it("tablet kosong melanjutkan di fase robot", () => {
+    expect(run([resume("WAITING_PICKUP")])).toMatchObject({ state: "WAITING_PICKUP", sequence: 1, brief: { missionId: ID } });
+  });
+  it("fase tidak pasti atau pasien dilewati → menunggu perawat tanpa data obat", () => {
+    expect(run([resume("UNKNOWN", { held: true, brief: null })])).toMatchObject({ state: "NOT_COLLECTED", brief: null, skip: { goal: 2, ready: false, held: true } });
+    expect(run([resume("WAITING_PICKUP", { held: true, brief: null })])).toMatchObject({ state: "NOT_COLLECTED", skip: { ready: true, held: true } });
+  });
+  it("tablet yang masih hidup hanya boleh maju, dan BRIEF ulang tidak mengganti objeknya", () => {
+    const s = run([goal(1), brief, { code: "PHASE", data: { sequence: 1, phase: "ROTATING" } }]);
+    expect(run([resume("ARRIVED")], s).state).toBe("ROTATING");
+    expect(run([resume("WAITING_PICKUP")], s).state).toBe("WAITING_PICKUP");
+    expect(run([brief], s).brief).toBe(s.brief);
+  });
+  it("misi yang baru dilepas tidak ditampilkan lagi", () => {
+    const s = run([goal(1), brief, { code: "PHASE", data: { sequence: 1, phase: "COLLECTED" } }, { code: "PHASE", data: { phase: "IDLE" } }, resume("WAITING_PICKUP")]);
+    expect(s).toMatchObject({ state: "IDLE", brief: null });
+  });
+  it("terkunci saat tersambung: layar merah dulu, pelayanan pulih setelah reset", () => {
+    let s = run([resume("ARRIVED"), { code: "ROBOT_PRESENCE", data: { online: true, estop_latched: true } }]);
+    expect(s).toMatchObject({ state: "EMERGENCY_STOP", brief: null });
+    s = run([{ code: "ROBOT_PRESENCE", data: { online: true, estop_latched: false } }], s);
+    expect(s).toMatchObject({ state: "ARRIVED", brief: { missionId: ID } });
+  });
+  it("tiba di bed lain sebelum BRIEF datang: obat pasien sebelumnya tidak tampil", () => {
+    expect(run([goal(1), brief, goal(3)])).toMatchObject({ state: "ARRIVED", brief: null });
+  });
+});

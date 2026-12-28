@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // plugin lokal harus didaftarkan sebelum bridge dibuat
         registerPlugin(UsbWsPlugin.class);
+        registerPlugin(KioskPlugin.class);
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         immersive();
@@ -23,6 +24,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         immersive();
+        KioskPlugin.enter(this);
     }
 
     @Override

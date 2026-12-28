@@ -1,4 +1,4 @@
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 
 /** Jembatan ke fitur perangkat Android (APK Capacitor). Di browser semua fungsi no-op. */
 export const isNative = () => { try { return Capacitor.isNativePlatform(); } catch { return false; } };
@@ -17,4 +17,12 @@ export async function setDeviceBrightness(pct: number): Promise<boolean> {
 export async function keepScreenOn(): Promise<void> {
   if (!isNative()) return;
   try { const { KeepAwake } = await import("@capacitor-community/keep-awake"); await KeepAwake.keepAwake(); } catch { /* abaikan */ }
+}
+
+/** Mode kiosk Android (KioskPlugin.java). `available` hanya true bila tablet sudah dijadikan milik aplikasi lewat ADB. */
+export interface KioskState { available: boolean; locked: boolean }
+const Kiosk = registerPlugin<{ status(): Promise<KioskState>; lock(): Promise<KioskState>; unlock(): Promise<KioskState> }>("Kiosk");
+export async function kiosk(action: "status" | "lock" | "unlock"): Promise<KioskState | null> {
+  if (!isNative()) return null;
+  try { return await Kiosk[action](); } catch { return null; }
 }

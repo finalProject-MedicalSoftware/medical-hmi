@@ -72,10 +72,14 @@ Kamar isolasi digambar dalam 3D (three.js). Siang dan malam mengikuti jam tablet
 <img src="docs/readme/world-3d.png" alt="Adegan 3D: robot tiba, berputar, pasien mengambil obat, terima kasih" />
 
 1. **Tiba**: robot menyapa dan meminta pasien menunjukkan **gelang QR** ke kamera. Data obat baru tampil setelah gelang cocok.
-2. **Menjelaskan**: tiap obat dijelaskan cara pakai, berapa kali sehari, sebelum/sesudah makan, dan berapa lama. Pasien bisa minta diulang, atau melambaikan tangan untuk **memanggil dokter** lewat video call.
+2. **Menjelaskan**: tiap obat dijelaskan cara pakai, berapa kali sehari, sebelum/sesudah makan, dan berapa lama. Pasien bisa melambaikan tangan untuk **memanggil perawat** (pemberitahuan di web). Gelang yang tiga kali tidak cocok juga memanggil perawat.
 3. **Berputar 180°**: laci obat di punggung robot menghadap pasien.
-4. **Menunggu diambil**: pengingat lembut di 60 detik, batas tampilan 120 detik.
+4. **Menunggu diambil**: pengingat lembut di 60 detik, perawat dipanggil lewat web di 120 detik.
 5. **Terima kasih** atau **tidak diambil** (perawat diberi tahu). Serah-terima selalu oleh manusia; tidak ada perpindahan otomatis dari "tiba" ke "diserahkan".
+
+**Tablet menyala ulang** saat robot masih di samping pasien: gateway mengirim `HMI_RESUME`, layar kembali ke langkah semula. Kalau posisinya tidak pasti, layar menunggu perawat dan robot tidak dilepas.
+
+**Laporan interaksi** (durasi, hasil gelang, pengulangan, cek pemahaman, hasil akhir; tanpa nama dan MRN) disimpan di tablet sampai server menerimanya, lalu tampil di web pada Log Aktivitas > Interaksi Pasien.
 
 **Henti darurat** (`EMERGENCY_STOP`) menutup seluruh layar tanpa animasi sampai perawat melepasnya.
 
@@ -122,7 +126,7 @@ Pengaturan dibuka lewat **Mode Perawat**: tekan tahan pojok layar 2 detik atau k
 ```sh
 npm install
 npm run dev          # http://localhost:5175
-npm test             # vitest, 123 tes
+npm test             # vitest
 npm run typecheck
 npm run build        # tsc + vite build → dist/
 npm run fake-robot   # robot tiruan untuk uji tanpa robot fisik
@@ -130,6 +134,19 @@ npm run android:apk  # build + cap sync + gradlew assembleDebug
 ```
 
 APK debug ada di `android/app/build/outputs/apk/debug/app-debug.apk` (pasang dengan `adb install -r app-debug.apk`). Uji dengan Postman dan langkah APK lengkap ada di [`docs/UJI-POSTMAN-DAN-APK.md`](docs/UJI-POSTMAN-DAN-APK.md).
+
+### Kunci aplikasi (kiosk)
+
+Opsional. Setelah disiapkan, tombol Home dan aplikasi lain tidak bisa dibuka. Tanpa langkah ini aplikasi berjalan seperti biasa.
+
+1. Pakai tablet tanpa akun Google (biasanya perlu reset pabrik; Android menolak pemilik perangkat bila sudah ada akun).
+2. Pasang APK, buka sekali, beri izin kamera dan mikrofon, sambungkan Wi-Fi, lalu pasangkan tablet. Setelah terkunci, pengaturan Android tidak bisa dibuka.
+3. `adb shell dpm set-device-owner id.medicaldelivery.nevohmi/.KioskAdmin`
+4. Buka ulang aplikasi. Membuka kunci sementara: **Pengaturan → Keamanan → Kunci aplikasi**.
+
+Pemilik perangkat umumnya hanya bisa dilepas dengan reset pabrik, jadi coba dulu di tablet cadangan.
+
+PIN bawaan wajib diganti saat pertama membuka Pengaturan.
 
 **Docker (statis):** `docker build -t nevo-hmi . && docker run -p 3200:80 nevo-hmi`
 
@@ -156,8 +173,8 @@ APK debug ada di `android/app/build/outputs/apk/debug/app-debug.apk` (pasang den
 
 Token dikirim di dalam pesan `SI`, tidak lewat URL, dan di log hanya ditampilkan 4 karakter pertamanya. Frame milik robot lain (`robot_id` berbeda) diabaikan.
 
-**Uplink yang dimengerti:** `READY`/`INIT`, `POSITION` (baterai), `BRIEF` (daftar obat dari SIMRS), `GOAL_COMPLETE{sequence}`, `PHASE{phase}` (`ARRIVED|PRESENTING|ROTATING|WAITING_PICKUP|COLLECTED|NOT_COLLECTED|IDLE`), `ROBOT_STUCK`, `EMERGENCY_STOP`, `ERROR`.
-**Downlink dari HMI:** `PRESENT_DONE{sequence}`, `PICKUP_CONFIRM`, `CALL_STATE`, `HMI_REPORT`.
+**Uplink yang dimengerti:** `READY`/`INIT`, `POSITION` (baterai), `BRIEF` (daftar obat dari SIMRS), `HMI_RESUME`, `GOAL_COMPLETE{sequence}`, `PHASE{phase}` (`ARRIVED|PRESENTING|ROTATING|WAITING_PICKUP|COLLECTED|NOT_COLLECTED|IDLE`), `ROBOT_STUCK`, `EMERGENCY_STOP`, `ERROR`.
+**Downlink dari HMI:** `PRESENT_DONE{sequence}`, `PICKUP_CONFIRM`, `CALL_STATE`, `HMI_REPORT`, `HMI_ATTENTION`.
 Contoh `BRIEF` lengkap ada di `src/sim/demo.ts` (`SAMPLE_BRIEF`). Kontrak lengkapnya di repo induk: `docs/api-contracts/hmi.md`.
 
 ## Struktur kode

@@ -28,6 +28,8 @@ export const SAY = {
   summaryNoQr: "Ini jadwal obat Anda. Mohon diingat, ya.",
   // nama alergi hanya di layar (tidak bisa direkam untuk semua kemungkinan)
   allergy: "Perhatian. Anda punya catatan alergi, lihat di layar. Bila ragu dengan obat ini, panggil perawat.",
+  // pasien memanggil perawat (lambaian atau tombol): memakai klip yang sudah ada
+  nurseAsked: "Perawat akan membantu Anda.",
   // henti darurat (kontrak hmi.md §10.4)
   estop: "Robot berhenti darurat. Perawat akan membantu.",
 } as const;

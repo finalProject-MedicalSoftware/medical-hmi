@@ -6,7 +6,7 @@ import { EXPRESSION_NAMES } from "../face/expressions";
 import { STATE_LABELS, type RobotState } from "../states/machine";
 import { STATE_FRAMES } from "../sim/stateFrames";
 import { CATALOG, defaultPick, type Pick } from "../sim/catalog";
-import { isNative } from "../native";
+import { isNative, kiosk, type KioskState } from "../native";
 import { useNight } from "../theme";
 import { CUE_LABEL, CUES, type Cue } from "../audio/sfx";
 import { TRANSPORT_LABEL, endpoint } from "../link/config";
@@ -191,6 +191,8 @@ export function SecurityPage({ ctx }: P) {
   const [pin, setPin] = useState("");
   const [saved, setSaved] = useState(false);
   useEffect(() => { if (!saved) return; const t = setTimeout(() => setSaved(false), 2500); return () => clearTimeout(t); }, [saved]);
+  const [lock, setLock] = useState<KioskState | null>(null);
+  useEffect(() => { void kiosk("status").then(setLock); }, []);
   return (
     <div className="nvPage">
       <div className="nvCols">
@@ -209,10 +211,32 @@ export function SecurityPage({ ctx }: P) {
             </Row>
           </div>
         </Panel>
+        <Panel title="Di samping pasien" desc="Keduanya membuat robot berangkat tanpa ditekan perawat. Uji dulu dengan robot sebelum dinyalakan.">
+          <div className="nvRows">
+            <Row title="Konfirmasi ambil dengan gelang" desc="Sesudah mengambil obat, pasien menunjukkan gelang sekali lagi lalu robot berangkat. Setelah robot berputar, kamera tablet membelakangi pasien: siapkan scanner genggam.">
+              <Switch label="Konfirmasi ambil dengan gelang" checked={prefs.rescanPickup} onChange={(v) => setPrefs({ rescanPickup: v })} />
+            </Row>
+            <Row title="Bawa obat kembali bila tidak ada tanggapan" desc="Gelang tidak cocok atau obat tidak diambil, perawat sudah dipanggil lewat web, dan 5 menit tidak ada yang datang.">
+              <Switch label="Bawa obat kembali bila tidak ada tanggapan" checked={prefs.autoReturn} onChange={(v) => setPrefs({ autoReturn: v })} />
+            </Row>
+          </div>
+        </Panel>
+        {lock && (
+          <Panel title="Kunci aplikasi (kiosk)" desc={lock.available ? "Tombol Home dan aplikasi lain tidak bisa dibuka selama terkunci." : "Belum disiapkan. Tablet perlu dijadikan milik aplikasi lewat ADB, lihat README."}>
+            {lock.available && (
+              <div className="nvActions">
+                {lock.locked
+                  ? <ConfirmBtn icon="lock" confirm="Ketuk lagi untuk membuka kunci" onConfirm={() => void kiosk("unlock").then(setLock)}>Buka kunci sementara</ConfirmBtn>
+                  : <Btn kind="primary" icon="lock" onClick={() => void kiosk("lock").then(setLock)}>Kunci lagi</Btn>}
+              </div>
+            )}
+          </Panel>
+        )}
         <Panel title="Data di tablet ini">
           <ul className="nvSteps">
             <li>Token perangkat disimpan di penyimpanan aplikasi Android, tidak di halaman web; di log hanya 4 karakter awal.</li>
             <li>Data obat dan pasien dibuang dari layar saat robot berjalan atau diam.</li>
+            <li>Laporan interaksi (tanpa nama dan nomor rekam medis) disimpan paling lama 7 hari sampai terkirim ke server.</li>
             <li>Kamera diproses di tablet, tidak direkam dan tidak dikirim.</li>
           </ul>
         </Panel>

@@ -34,6 +34,8 @@ export interface BriefPlacement { tray: number; compartment: number }
 
 export interface Brief {
   sequence: number;
+  /** Kunci misi dari backend: laporan dan pemulihan tablet memakai ini, karena `sequence` berulang antar misi. */
+  missionId?: string;
   /** Nomor goal putar 180° milik bed ini; tidak ada = robot tidak berputar. */
   rotateSequence?: number;
   items: BriefItem[];
@@ -98,7 +100,8 @@ export function parseBrief(data: unknown): Brief | null {
   const patient = parsePatient(d.patient);
   const scheduleUrl = typeof d.scheduleUrl === "string" && /^https?:\/\//.test(d.scheduleUrl) ? d.scheduleUrl : undefined;
   const placement = parsePlacement(d.placement);
-  return { sequence: isNum(d.sequence) ? d.sequence : 1, ...(isNum(d.rotateSequence) ? { rotateSequence: d.rotateSequence } : {}), items,...(patient ? { patient } : {}), ...(scheduleUrl ? { scheduleUrl } : {}), ...(placement ? { placement } : {}) };
+  const missionId = typeof d.missionId === "string" && /^[0-9a-f-]{36}$/i.test(d.missionId) ? d.missionId : undefined;
+  return { sequence: isNum(d.sequence) ? d.sequence : 1, ...(missionId ? { missionId } : {}), ...(isNum(d.rotateSequence) ? { rotateSequence: d.rotateSequence } : {}), items, ...(patient ? { patient } : {}), ...(scheduleUrl ? { scheduleUrl } : {}), ...(placement ? { placement } : {}) };
 }
 
 export const TRAY_COUNT = 2;

@@ -4,10 +4,11 @@ import "@fontsource/atkinson-hyperlegible/latin-700.css";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { CrashGuard } from "./app/CrashGuard";
 import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    <CrashGuard><App /></CrashGuard>
   </React.StrictMode>
 );
